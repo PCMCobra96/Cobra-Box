@@ -561,7 +561,10 @@ function onLive(txt){
       if(lastShiftN!==null){ $('shiftline').innerHTML=`<span class="ok">▲</span><b>${d.sf}→${d.st}</b> at <b class="num">${Number(d.sr).toLocaleString('en-US',{maximumFractionDigits:0})}</b> rpm`; lastShiftAt=Date.now(); }
       lastShiftN=d.sn;
     }
-  }else if(d.f==='G'){ onG(d); }
+  }else if(d.f==='G'){ onG(d);
+    // G comes 10 times a second: use its RPM (r) and MPH (m) so the big numbers move smoothly.
+    if(d.r!=null){ $('rpm').textContent=Number(d.r).toLocaleString('en-US',{maximumFractionDigits:0}); carState.rpm=d.r; }
+    if(d.m!=null){ $('mph').textContent=fmt(d.m); lastMph=d.m; CL.mph=d.m; } }
   else if(d.f==='C'){ onRun(d); }
   else if(d.f==='D'){
     onAlerts(d.al||0); onImrc(d);
