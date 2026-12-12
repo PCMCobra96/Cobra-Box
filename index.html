@@ -765,7 +765,11 @@ function clSmall(c,x,y,r,lo,hi,val,lblLo,lblHi,icon,redLo,redHi){
 const LAMPS=[[2,'OIL','#ff2a2a'],[4|16,'TEMP','#ff2a2a'],[1|32|64,'LEAN','#ff2a2a'],[1024,'FUEL PSI','#ff2a2a'],[2048,'IMRC','#ffb000'],[256,'LOW FUEL','#ffb000'],[4096,'OIL CHG','#ffb000'],[8,'CHARGE','#ff2a2a'],[512,'WB','#ffb000']];
 function clDraw(){
   requestAnimationFrame(clDraw);
-  if(!document.body.classList.contains('clview')||!clG) return;
+  if(!document.body.classList.contains('clview')) return;
+  // Re-measure whenever the on-screen size differs from the last layout (Bluefy can report the old,
+  // portrait size during the rotation, which stretched the whole cluster).
+  { const cv=$('clCv'); if(!clG||cv.clientWidth!==clW||cv.clientHeight!==clH||Math.min(3,devicePixelRatio||1)!==clDpr) clSize(); }
+  if(!clG||!clW||!clH) return;
   const c=clG, L=clL, R=L.R; c.setTransform(clDpr,0,0,clDpr,0,0);
   // black housing with a slight lens sheen across the top
   c.fillStyle='#060606'; c.fillRect(0,0,clW,clH);
@@ -836,10 +840,14 @@ function clDraw(){
   const lamps=LAMPS.map(l=>[l,!!(CL.al&l[0])]);
   if(CL.ic>=0) lamps.splice(4,0,[[0,'IMRC OPEN','#3dff6a'],CL.ic===1&&CL.ip===1]);
   const shown=lamps.filter(x=>x[1]).concat(lamps.filter(x=>!x[1])).slice(0,6), lw=bw*0.49/shown.length;
-  c.textAlign='center'; c.textBaseline='middle'; c.font=`700 ${Math.round(bh*0.24)}px "Helvetica Neue",Arial`;
+  c.textAlign='center'; c.textBaseline='middle';
+  // One font size for every lamp, small enough that the widest word fits its slot.
+  let fs=Math.round(bh*0.24); c.font=`700 ${fs}px "Helvetica Neue",Arial`;
+  const widest=Math.max(...shown.flatMap(([l])=>l[1].split(' ').map(t=>c.measureText(t).width)));
+  if(widest>lw*0.88){ fs=Math.max(7,Math.floor(fs*lw*0.88/widest)); c.font=`700 ${fs}px "Helvetica Neue",Arial`; }
   shown.forEach(([l,on],i)=>{ const x=bx+bw*0.51+lw*(i+0.5), y=by+bh/2;
     c.fillStyle=on?l[2]:'#3a3a3a'; if(on){ c.shadowColor=l[2]; c.shadowBlur=8; }
-    const parts=l[1].split(' '); parts.forEach((t,j)=>c.fillText(t,x,y+(j-(parts.length-1)/2)*bh*0.28)); c.shadowBlur=0; });
+    const parts=l[1].split(' '); parts.forEach((t,j)=>c.fillText(t,x,y+(j-(parts.length-1)/2)*fs*1.15)); c.shadowBlur=0; });
 }
 requestAnimationFrame(clDraw);
 setTimeout(clCheck,0);
