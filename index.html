@@ -440,7 +440,8 @@ let lastShiftN=null, lastDsN=null, lastRunKey='', lastShiftAt=0, tripMpg=null, p
 const $=id=>document.getElementById(id), val=id=>$(id).value.trim();
 const fmt=(v,d=0)=>v==null?'--':Number(v).toFixed(d);
 const sec=v=>v==null?'--':Number(v).toFixed(2)+' s';
-const toast=t=>{const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2600)};
+const errTxt=e=>(e&&(e.message||e.name))||String(e||'unknown error');
+const toast=t=>{if(!t)return;const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2600)};
 /* Downshift history: last 5 rev-match scores as green (75+), yellow (50-74) or red (under 50) circles */
 const DSH=[], dsCol=s=>s>=75?'g':s>=50?'y':'r';
 function dsAdd(d){ DSH.push({s:Math.round(d.ds),df:d.df,dt:d.dt,t:performance.now()}); if(DSH.length>5) DSH.shift();
@@ -472,7 +473,7 @@ $('connect').onclick=async()=>{
     dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]});
     dev.addEventListener('gattserverdisconnected',onDrop);
     await link();
-  }catch(e){toast('Not connected: '+e.message)}
+  }catch(e){toast('Not connected: '+errTxt(e))}
 };
 // Reconnect by itself when the page opens, if this browser remembers the box (no tap needed).
 (async()=>{ try{ if(navigator.bluetooth&&navigator.bluetooth.getDevices){
@@ -482,7 +483,7 @@ async function link(){
   const srv=await dev.gatt.connect(), s=await srv.getPrimaryService(SVC);
   cCmd=await s.getCharacteristic(U(2));
   const live=await s.getCharacteristic(U(1)), evt=await s.getCharacteristic(U(3)), fch=await s.getCharacteristic(U(4));
-  live.addEventListener('characteristicvaluechanged',e=>onLive(new TextDecoder().decode(e.target.value)));
+  live.addEventListener('characteristicvaluechanged',e=>onLivePiece(new TextDecoder().decode(e.target.value)));
   evt.addEventListener('characteristicvaluechanged',e=>onEvt(new TextDecoder().decode(e.target.value)));
   fch.addEventListener('characteristicvaluechanged',e=>onChunk(e.target.value));
   await live.startNotifications(); await evt.startNotifications(); await fch.startNotifications();
@@ -495,12 +496,16 @@ async function onDrop(){
 }
 function cmd(t){
   if(!cCmd){toast('Not connected');return Promise.resolve()}
-  writing=writing.then(()=>cCmd.writeValue(new TextEncoder().encode(t))).catch(e=>toast(e.message));
+  writing=writing.then(()=>cCmd.writeValue(new TextEncoder().encode(t))).catch(e=>toast('Send failed: '+errTxt(e)));
   return writing;
 }
 
 /* Live data */
 function chip(id,on,cls){const c=$(id);c.classList.toggle('show',!!on);c.classList.toggle(cls,!!on)}
+// A frame may arrive in pieces if the Bluetooth link only carries short messages: join them until the closing brace.
+let liveBuf='';
+function onLivePiece(t){ if(t[0]==='{') liveBuf=t; else if(liveBuf) liveBuf+=t; else return;
+  if(liveBuf.endsWith('}')){ const s=liveBuf; liveBuf=''; onLive(s); } else if(liveBuf.length>2000) liveBuf=''; }
 function onLive(txt){
   let d; try{d=JSON.parse(txt)}catch{return}
   clFeed(d);
