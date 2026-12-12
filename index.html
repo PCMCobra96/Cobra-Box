@@ -1,0 +1,1228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b0d10">
+<title>Cobra Box</title>
+<style>
+/* Built to be read at arm's length on a dash mount: big numbers, few of them, high contrast,
+   every button at least 56 px tall. Drive screen first; everything else one tap away. */
+:root{--bg:#0b0d10;--card:#15181d;--card2:#1c2027;--line:#262b33;--ink:#f4f6f8;--quiet:#8e97a5;
+--red:#ff4d4f;--green:#2fbf71;--amber:#ffb224;--blue:#4c9bff;--r:18px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:var(--bg)} body{background:transparent}
+body{margin:0;color:var(--ink);font:16px/1.3 -apple-system,system-ui,sans-serif;
+  padding:calc(env(safe-area-inset-top) + 6px) 14px calc(env(safe-area-inset-bottom) + 140px);
+  user-select:none;-webkit-user-select:none}
+button{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:14px;min-height:56px;padding:0 14px;font-weight:600;cursor:pointer}
+button:active{transform:scale(.97)}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.num{font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:-.02em}
+.lbl{color:var(--quiet);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.sub{color:var(--quiet);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.stack>*+*{margin-top:12px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+
+/* Top bar */
+.top{display:flex;align-items:center;gap:8px;min-height:48px}
+.conn{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border-radius:999px;background:var(--card2);border:1px solid var(--line);font-weight:600;font-size:15px}
+.conn i{width:10px;height:10px;border-radius:50%;background:var(--quiet)}
+body.on .conn i{background:var(--green)}
+.chips{display:flex;gap:6px;flex:1;overflow:hidden}
+.chip{display:none;align-items:center;gap:4px;height:30px;padding:0 10px;border-radius:999px;font-size:13px;font-weight:700;background:var(--card2);color:var(--quiet);white-space:nowrap}
+.chip.show{display:flex} .chip.blue{background:var(--blue);color:#001} .chip.amber{background:var(--amber);color:#110} .chip.red{background:var(--red);color:#fff}
+.icon{min-height:44px;width:44px;padding:0;border-radius:50%;display:grid;place-items:center}
+#alert{display:none;margin:6px 0 10px;background:var(--red);color:#fff;font-weight:800;font-size:18px;border-radius:14px;padding:14px;text-align:center}
+#alert.amber{background:var(--amber);color:#110;font-size:16px}
+/* Red warnings take over the whole screen and beep until you tap Got it */
+#warnOver{background:#b3000c;z-index:13;animation:flash .8s infinite}
+@keyframes flash{50%{background:#5c0006}}
+#wTitle{font-size:42px;font-weight:900;line-height:1.05;color:#fff;letter-spacing:-.01em}
+#wDo{font-size:22px;font-weight:700;color:#fff;margin-top:18px;max-width:440px}
+#wVal{font-size:64px;font-weight:800;color:#fff;margin-top:18px}
+#warnOver button{margin-top:34px;min-height:72px;width:100%;max-width:360px;font-size:22px;background:#fff;color:#5c0006;border:0}
+/* Gear for best MPG */
+.adv{display:none;align-items:center;justify-content:center;gap:4px;height:30px;padding:0 10px;margin-bottom:6px;border-radius:999px;font-size:15px;font-weight:800;background:var(--green);color:#03140a}
+.adv.show{display:inline-flex} .adv.down{background:var(--amber);color:#110}
+
+/* Drive */
+.hero{position:relative;overflow:hidden;padding:18px 16px 14px}
+.bar{display:none}
+/* Shift light: glows in from both edges, yellow to red, meeting in the middle at the shift point, then flashes */
+/* It sits behind the cards (z-index -1, body background left to html) and shows through their glass */
+#sl{position:fixed;inset:0;pointer-events:none;z-index:-1}
+#sl i{position:absolute;top:0;bottom:0;width:0}
+#slL{left:0} #slR{right:0}
+body.slon .card{background:rgba(21,24,29,.72)}
+/* 0-60 screen: let the shift light show around the clock */
+#runOver{background:transparent}
+body.runopen>.top,body.runopen>section,body.runopen>nav,body.runopen>.music,body.runopen>#alert,body.runopen>.demo{visibility:hidden}
+#slFlash{position:fixed;inset:0;pointer-events:none;z-index:12;display:none}
+#slFlash.flash{display:block;animation:slf .18s steps(1) infinite}
+@keyframes slf{0%{background:rgba(255,30,30,.30)}50%{background:transparent}}
+.hero .row{display:flex;align-items:flex-end;justify-content:space-between}
+#mph{font-size:92px;line-height:.9}
+.rpmbox{text-align:right}
+#rpm{font-size:40px;line-height:1}
+.gear{display:inline-grid;place-items:center;width:58px;height:58px;border-radius:14px;background:var(--card2);font-size:34px;font-weight:800;margin-bottom:6px}
+.tile .v{font-size:38px;line-height:1.05;margin-top:4px}
+.tile .v small{font-size:15px;color:var(--quiet);font-weight:600;margin-left:3px}
+.bad{color:var(--red)} .warn{color:var(--amber)} .ok{color:var(--green)}
+.shiftline{display:flex;align-items:center;gap:10px;min-height:56px;font-size:17px;font-weight:600}
+.shiftline b{font-size:22px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.actions button{min-height:72px;font-size:19px;border-radius:var(--r);display:flex;align-items:center;justify-content:center;gap:10px}
+.rec{display:flex;align-items:center;justify-content:center;gap:10px}
+.rec i{width:16px;height:16px;border-radius:50%;background:var(--red);flex:none}
+.rec.live{background:var(--red);border-color:var(--red)} .rec.live i{background:#fff;border-radius:3px;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.go{background:var(--green);border-color:var(--green);color:#03140a}
+
+/* Performance */
+.score{font-size:56px;line-height:1}
+.dsdots{display:flex;gap:10px;margin-top:10px}.dsdots div{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 15px/1 system-ui;color:#000;background:#2a2a2a}.dsdots div.g{background:#2fd35a}.dsdots div.y{background:#ffc21a}.dsdots div.r{background:#ff3b30;color:#fff}.dsdots small{display:block;font-size:9px;font-weight:600;opacity:.75}
+.tip{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--card2);font-size:15px}
+.kv{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin-top:10px;font-size:15px}
+.kv span:nth-child(odd){color:var(--quiet)} .kv span:nth-child(even){text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:15px}
+td,th{padding:9px 4px;border-bottom:1px solid var(--line);text-align:left} th{color:var(--quiet);font-weight:600;font-size:12px}
+
+/* G meter */
+.gwrap{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;margin-top:8px}
+#gcv{width:180px;height:180px;display:block}
+.gnums{display:grid;gap:8px}
+.gnums div{display:grid;grid-template-columns:1fr auto;align-items:baseline;column-gap:8px}
+.gnums div small{grid-column:2;text-align:right}
+.gnums b{font-size:26px} .gnums small{color:var(--quiet);font-size:13px}
+.gbtns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:12px}
+.gbtns button{min-height:52px;font-size:15px}
+.imrc{grid-column:span 2;padding:12px 14px} .imrc.alertc{border-color:var(--red)}
+.imrc .irw{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:4px}
+.imrc .v{font-size:22px;font-weight:800;line-height:1.15} .imrc .num{font-size:20px;color:var(--quiet);white-space:nowrap}
+.gmini{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;padding:10px 14px;cursor:pointer}
+#gcvMini{width:120px;height:120px;display:block}
+.gmini .gnums b{font-size:24px}
+#gOver #gcvBig{width:min(86vw,62vh);height:min(86vw,62vh)}
+#gOver .gline{display:flex;gap:22px;justify-content:center;margin-top:16px;font-size:18px;color:var(--quiet)}
+#gOver .gline b{color:var(--ink);font-size:30px;display:block}
+
+/* Car */
+.big2 button{min-height:76px;font-size:18px}
+.hold{touch-action:none} .hold.active{background:var(--blue);border-color:var(--blue);color:#001}
+.toggle.lit{background:var(--amber);border-color:var(--amber);color:#110}
+
+/* Music bar and nav */
+.music{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 72px);display:flex;gap:6px;padding:5px;border-radius:999px;background:#1a1e24ee;border:1px solid var(--line);backdrop-filter:blur(10px)}
+.music button{min-height:44px;width:52px;padding:0;border-radius:999px;background:none;border:0;display:grid;place-items:center;color:var(--ink)}
+.music button.mid{background:var(--card2)}
+nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:#0f1215;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;border-radius:0;background:none;color:var(--quiet);min-height:64px;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+nav button.sel{color:var(--ink)} nav button.sel svg{color:var(--red)}
+section{display:none} section.sel{display:block}
+
+/* Full-screen 0-60 and sheets */
+.over{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;z-index:9}
+.over.show{display:flex}
+#rState{font-size:26px;font-weight:800;padding:10px 20px;border-radius:999px;background:var(--card2)}
+#rState.ready{background:var(--green);color:#03140a}
+#rClock{font-size:120px;line-height:1;margin:24px 0 6px}
+#rSub{font-size:18px;color:var(--quiet);min-height:24px}
+.over .btns{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%;max-width:420px;margin-top:36px}
+.over .btns button{min-height:68px;font-size:19px}
+.sheet{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:20px 16px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(110%);transition:transform .2s;z-index:8}
+.sheet.show{transform:none}
+.sheet h3{margin:0 0 4px;font-size:20px}
+.sheet .btns{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-top:16px}
+.sheet .btns button{min-height:64px;font-size:18px}
+.primary{background:var(--blue);border-color:var(--blue);color:#001}
+#toast{position:fixed;left:14px;right:14px;top:calc(env(safe-area-inset-top) + 8px);background:#232931;border:1px solid var(--line);border-radius:14px;padding:14px;font-weight:600;display:none;z-index:10}
+input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:12px;min-height:52px;padding:0 12px;width:100%}
+.irow{display:flex;gap:10px;margin-top:10px} .irow>*{flex:1}
+.prog{height:8px;border-radius:4px;background:var(--card2);overflow:hidden;margin-top:12px;display:none}
+.prog div{height:100%;width:0;background:var(--blue)}
+
+/* Phone turned sideways in the mount */
+@media (orientation:landscape) and (max-height:520px){
+  body{padding-bottom:calc(env(safe-area-inset-bottom) + 76px)}
+  #tab-drive.sel{display:grid;grid-template-columns:1fr 1fr;grid-template-areas:"hero tiles" "act shift";gap:10px;align-items:stretch}
+  #tab-drive.sel>*+*{margin-top:0}
+  #tab-drive.sel{grid-template-columns:1.1fr 1fr 0.9fr;grid-template-areas:"hero tiles g" "act act shift"}
+  .hero{grid-area:hero} .tiles{grid-area:tiles;gap:10px} #shiftline{grid-area:shift;min-height:0} .actions{grid-area:act}
+  .gmini{grid-area:g;grid-template-columns:1fr;justify-items:center;gap:6px;padding:8px} #gcvMini{width:110px;height:110px}
+  .gmini{gap:4px;padding:6px} #gcvMini{width:96px;height:96px}
+  .gmini .gnums{width:100%;grid-template-columns:repeat(3,1fr);gap:2px;text-align:center}
+  .gmini .gnums div{display:block} .gmini .gnums .sub{font-size:11px;display:block} .gmini .gnums b{font-size:17px}
+  .actions button{min-height:60px}
+  .tile{padding:10px 12px} .tile .v{font-size:30px}
+  #mph{font-size:76px} #rpm{font-size:34px} .gear{width:48px;height:48px;font-size:28px}
+  .music{bottom:auto;top:calc(env(safe-area-inset-top) + 6px);left:auto;right:70px;transform:none}
+}
+/* 3D car view (Car tab) */
+#c3wrap{position:relative;height:250px;margin:6px -14px 0;touch-action:none}
+#c3{position:absolute;inset:0;width:100%;height:100%;display:block}
+#c3msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.c3st{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:14px;color:var(--quiet);margin-top:6px}
+.c3st .on{color:var(--ink);font-weight:600}.c3st .amb{color:var(--amber);font-weight:600}
+.c3paint{display:flex;align-items:center;gap:8px;margin-top:10px}
+.c3paint input{width:44px;height:30px;border:1px solid var(--line);border-radius:8px;background:none;padding:0}
+@media (orientation:landscape) and (max-height:520px){#c3wrap{height:200px}}
+/* Cluster view: phone sideways on the Drive tab. White-face gauges with chrome rings and orange needles
+   in the style of the '94-'04 Cobra cluster, shift lights across the top of the tach, music buttons
+   between the gauges. Drawn on one canvas; the buttons are real buttons laid over it. */
+#cluster{position:fixed;inset:0;z-index:11;display:none;background:#050505;touch-action:none}
+#clCv{position:absolute;inset:0;width:100%;height:100%}
+#cluster .clb{position:absolute;width:40px;height:40px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;
+  background:radial-gradient(circle at 40% 30%,#3a3a3a,#161616 70%,#0a0a0a);border:1px solid #444;color:#cfcfcf;box-shadow:none}
+#cluster .clb svg{width:22px;height:22px;stroke-width:2.6}
+#cluster .clb:active{transform:translate(-50%,-50%) scale(.93)}
+#cluster .clb{transform:translate(-50%,-50%)}
+#clTrip{position:absolute;width:30px;height:30px;min-height:0;padding:0;border-radius:50%;transform:translate(-50%,-50%);
+  background:radial-gradient(circle at 40% 35%,#666,#1a1a1a 70%);border:1px solid #555;box-shadow:0 2px 4px #000}
+#clTrip.hold{background:radial-gradient(circle at 40% 35%,#ff8a3a,#7a2a00 70%)}
+#clExit{position:absolute;top:calc(env(safe-area-inset-top) + 6px);left:calc(env(safe-area-inset-left) + 8px);min-height:36px;height:36px;padding:0 12px;border-radius:18px;font-size:13px;background:#111c;border:1px solid #333;color:#aaa}
+@media (orientation:landscape) and (max-height:520px){
+  body.clview #cluster{display:block}
+  body.clview #sl, body.clview #slFlash{display:none}
+}
+</style>
+</head>
+<body>
+<div class="top">
+  <button class="conn" id="connect"><i></i><span id="connTxt">Connect</span></button>
+  <div class="chips">
+    <span class="chip show" id="c-slot">Slot 0</span>
+    <span class="chip" id="c-fan">Fan</span>
+    <span class="chip" id="c-ac">A/C</span>
+    <span class="chip" id="c-park">Lights</span>
+    <span class="chip" id="c-log">● REC</span>
+  </div>
+  <button class="icon" id="setupBtn" aria-label="Setup"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</div>
+<div id="alert"></div>
+
+<!-- DRIVE: the screen you see while driving -->
+<section id="tab-drive" class="sel stack">
+  <div class="card hero">
+    <div class="bar" id="bar"></div>
+    <div class="row">
+      <div><div class="lbl">MPH</div><div class="num" id="mph">--</div></div>
+      <div class="rpmbox"><div class="adv" id="adv"></div><br><div class="gear" id="gear">N</div><div class="num" id="rpm">--</div><div class="lbl">RPM</div></div>
+    </div>
+  </div>
+    <div class="g2 tiles">
+      <div class="card tile" onclick="show('fuel')"><div class="lbl">MPG</div><div class="v num" id="mpg">--</div><div class="sub">trip <b id="trip">--</b> · <b id="tcost">$--</b></div></div>
+      <div class="card tile" onclick="show('fuel')"><div class="lbl">Fuel</div><div class="v num"><span id="gal">--</span><small>gal</small></div><div class="sub"><b id="range">--</b> mi left</div></div>
+      <div class="card tile"><div class="lbl">Oil</div><div class="v num"><span id="oil">--</span><small>psi</small></div><div class="sub">fuel <b id="fp">--</b> psi</div></div>
+      <div class="card tile"><div class="lbl">Air / fuel</div><div class="v num" id="afr">--</div></div>
+      <div class="card tile imrc" id="imrcTile"><div class="lbl">IMRC plates</div>
+        <div class="irw"><span class="v" id="imrcState">--</span><span class="num" id="imrcV"></span></div>
+        <div class="sub" id="imrcSub">Read from the PCM over OBD</div></div>
+    </div>
+    <div class="card gmini" id="gmini" onclick="openG()">
+      <canvas id="gcvMini" width="240" height="240"></canvas>
+      <div class="gnums">
+        <div><span class="sub">Accel</span><b class="num" id="gA3">--</b></div>
+        <div><span class="sub">Brake</span><b class="num" id="gB3">--</b></div>
+        <div><span class="sub">Corner</span><b class="num" id="gL3">--</b></div>
+      </div>
+    </div>
+    <div class="card shiftline" id="shiftline"><span class="sub">Shifts and rev-match scores show here</span></div>
+    <div class="actions">
+      <button class="rec" id="recBtn"><i></i><span id="recTxt">Start log</span></button>
+      <button class="go" onclick="openRun()">0-60 run</button>
+    </div>
+</section>
+
+<!-- PERFORMANCE -->
+<section id="tab-perf" class="stack">
+  <button class="go" style="width:100%;min-height:72px;font-size:20px;border-radius:var(--r)" onclick="openRun()">Start a 0-60 run</button>
+  <div class="card">
+    <div class="lbl">G meter <span class="sub" id="gsrc" style="text-transform:none;letter-spacing:0;font-weight:400"></span></div>
+    <div class="gwrap">
+      <canvas id="gcv" width="360" height="360"></canvas>
+      <div class="gnums">
+        <div><span class="sub">Accel</span><b class="num" id="gA">--</b><small>max <span id="gAm">--</span></small></div>
+        <div><span class="sub">Brake</span><b class="num" id="gB">--</b><small>max <span id="gBm">--</span></small></div>
+        <div><span class="sub">Corner</span><b class="num" id="gL">--</b><small>max <span id="gLm">--</span></small></div>
+      </div>
+    </div>
+    <div class="gbtns"><button onclick="openG()">Full screen</button><button onclick="gZero()">Zero</button><button onclick="gReset()">Reset max</button></div>
+    <p class="sub" style="margin:10px 0 0" id="gnote">Park on level ground and tap Zero once. Forward and sideways learn themselves over the first few launches and stops.</p>
+  </div>
+  <div class="card">
+    <div class="lbl">Last run</div>
+    <div class="g3" style="margin-top:8px">
+      <div><div class="sub">0-60</div><div class="num" style="font-size:30px" id="t60">--</div></div>
+      <div><div class="sub">60 ft</div><div class="num" style="font-size:30px" id="t6">--</div></div>
+      <div><div class="sub">0-30</div><div class="num" style="font-size:30px" id="t30">--</div></div>
+    </div>
+    <div class="kv"><span>0-100</span><span id="t100">--</span><span>1/8 mile</span><span id="e8">--</span><span>1/4 mile</span><span id="e4">--</span><span>30-70 roll</span><span id="r37">--</span></div>
+  </div>
+  <div class="card">
+    <div class="lbl">Launch</div>
+    <div style="display:flex;align-items:baseline;gap:10px;margin-top:6px"><span class="num score" id="lsc">--</span><span class="sub">/ 100</span></div>
+    <div class="kv"><span>Launch RPM</span><span id="lr">--</span><span>Clutch slip</span><span id="ls">--</span><span>Wheelspin</span><span id="lw">--</span><span>Lowest RPM after hook-up</span><span id="lm">--</span><span>Peak pull</span><span id="lpg">--</span></div>
+    <div class="tip" id="ltip">Do a run from a stop to get a launch score.</div>
+  </div>
+  <div class="card">
+    <div class="lbl">Downshift rev match</div>
+    <div style="display:flex;align-items:baseline;gap:10px;margin-top:6px"><span class="num score" id="ds">--</span><span class="sub" id="dsl"></span></div>
+    <div class="dsdots" id="dsdots"></div>
+    <div class="kv"><span>Last downshift</span><span id="dd">--</span><span>Your RPM vs needed</span><span id="dr">--</span><span>Average this drive</span><span id="da">--</span></div>
+    <div class="tip" id="dtip">Blip the throttle with the clutch in so the RPM lands where the lower gear needs it. 100 means right on.</div>
+  </div>
+  <div class="card">
+    <div class="lbl">Last full-throttle pull <span id="pn"></span></div>
+    <div class="kv"><span>RPM</span><span id="pr">--</span><span>Air/fuel</span><span id="pa">--</span><span>Spark</span><span id="psp">--</span><span>Peak intake air</span><span id="pi">--</span><span>Lowest oil</span><span id="po">--</span><span>Fuel pressure</span><span id="pf">--</span></div>
+  </div>
+  <div class="card">
+    <div class="lbl">Shift report: last pull</div>
+    <div style="font-size:22px;font-weight:700;margin-top:6px" id="ssHead">Do a full-throttle pull through the gears</div>
+    <table style="margin-top:6px"><thead><tr><th>Shift</th><th>You</th><th>Best</th><th></th></tr></thead><tbody id="ssRows"></tbody></table>
+    <p class="sub" style="margin:10px 0 0" id="ssNote">Best shift RPM starts at 6,500 (limiter is 7,000). Once the G sensor is in, the box learns where the next gear pulls harder and moves it.</p>
+  </div>
+  <div class="card"><div class="lbl">Runs this drive</div>
+    <table><thead><tr><th>0-60</th><th>60 ft</th><th>Launch</th><th>1/4</th></tr></thead><tbody id="runs"></tbody></table></div>
+  <p class="sub" id="timedBy">Speed comes from the PCM, so times are about ±0.2 s. Use them to compare your own runs. Every run, shift and pull is also saved on the box.</p>
+</section>
+
+<!-- FUEL: tap the MPG or Fuel tile -->
+<section id="tab-fuel" class="stack">
+  <div class="card">
+    <div class="lbl">I just filled up</div>
+    <div class="irow"><input id="fillgal" type="number" inputmode="decimal" placeholder="Gallons"><input id="fillprice" type="number" inputmode="decimal" placeholder="$ per gallon"></div>
+    <div class="irow"><button class="primary" onclick="saveFill()">Save fill-up</button></div>
+    <p class="sub" style="margin:8px 0 0">Fill it all the way, then type what the pump says. Each tank makes the MPG, fuel level and range more accurate.</p>
+  </div>
+  <div class="card">
+    <div class="lbl">This tank</div>
+    <div class="g3" style="margin-top:8px">
+      <div><div class="sub">MPG</div><div class="num" style="font-size:30px" id="fTank">--</div></div>
+      <div><div class="sub">Miles</div><div class="num" style="font-size:30px" id="fMiles">--</div></div>
+      <div><div class="sub">Range</div><div class="num" style="font-size:30px" id="fRange">--</div></div>
+    </div>
+    <div class="kv"><span>Fuel left</span><span id="fGal">--</span><span>Average MPG (from the pump)</span><span id="fAvg">--</span><span>This drive</span><span id="fTrip">--</span><span>Cost per mile</span><span id="fCpm">--</span></div>
+  </div>
+  <div class="card"><div class="lbl">Fill-up history</div>
+    <table><thead><tr><th>Date</th><th>Gal</th><th>Miles</th><th>MPG</th><th>$</th></tr></thead><tbody id="fills"><tr><td colspan=5 class="sub">Connect to see fill-ups</td></tr></tbody></table>
+    <p class="sub" style="margin:8px 0 0" id="fFactor"></p>
+  </div>
+</section>
+
+<!-- CAR CONTROLS -->
+<section id="tab-car" class="stack">
+  <div class="card car3d"><div class="lbl">Your car <span class="sub" id="c3src" style="text-transform:none;letter-spacing:0"></span></div>
+    <div id="c3wrap"><canvas id="c3"></canvas><div id="c3msg" class="sub">Loading the 3D view…</div></div>
+    <div class="c3st"><span id="c3eng">Engine off</span><span id="c3lt">Lights off</span><span id="c3wl">Driver window up</span><span id="c3wr">Passenger window up</span></div>
+    <label class="c3paint sub">Paint <input type="color" id="c3color" value="#8a9099"></label>
+  </div>
+  <div class="g2 big2"><button onclick="cmd('lock')">Lock</button><button onclick="cmd('unlock')">Unlock</button></div>
+  <div class="g2 big2"><button onclick="cmd('trunk')">Trunk</button><button class="toggle" id="parkBtn">Parking lights</button></div>
+  <div class="card"><div class="lbl">Windows: hold to move</div>
+    <div class="g2 big2" style="margin-top:10px"><button class="hold" data-win="win L up">Driver ▲</button><button class="hold" data-win="win R up">Passenger ▲</button></div>
+    <div class="g2 big2" style="margin-top:12px"><button class="hold" data-win="win L down">Driver ▼</button><button class="hold" data-win="win R down">Passenger ▼</button></div>
+    <p class="sub" style="margin:10px 0 0">Windows stop the moment you let go and never run more than 6 seconds. Trunk only opens under 3 mph.</p></div>
+</section>
+
+<!-- LOGS -->
+<section id="tab-logs" class="stack">
+  <div class="card">
+    <div class="lbl">Logging</div>
+    <div class="g2" style="margin-top:10px"><button class="rec" id="recBtn2"><i></i><span id="recTxt2">Start log</span></button><button id="sendLast" disabled>Send last log</button></div>
+    <p class="sub" style="margin:10px 0 0">The box always records the whole drive too, so nothing is lost if you forget to press Start.</p>
+  </div>
+  <div class="card"><div class="lbl">Files on the box</div>
+    <table><thead><tr><th>File</th><th>Size</th><th></th></tr></thead><tbody id="files"><tr><td colspan=3 class="sub">Connect to see logs</td></tr></tbody></table>
+    <div class="prog" id="prog"><div></div></div>
+  </div>
+  <div class="card"><div class="lbl">Getting logs to your computer</div>
+    <p class="sub" style="margin:8px 0 0">Tap Send, then <b>Save to Files</b> and pick the <b>iCloud Drive › Cobra Logs</b> folder. With iCloud for Windows installed on your PC, that folder shows up in File Explorer, ready to open in the tuner software or Excel.</p></div>
+</section>
+
+<!-- SETUP (gear icon) -->
+<section id="tab-setup" class="stack">
+  <div class="card"><div class="lbl">Fuel and fill-ups</div>
+    <div class="irow"><button onclick="show('fuel')">Open fuel screen</button></div></div>
+  <div class="card"><div class="lbl">Odometer and oil changes</div>
+    <div class="kv"><span>Odometer</span><span id="odoV">--</span><span>Next oil change</span><span id="oilV">--</span></div>
+    <div class="irow"><input id="odoIn" type="number" inputmode="decimal" placeholder="Dash odometer reading"><button onclick="odoSet()">Set</button></div>
+    <div class="irow"><input id="oilInt" type="number" inputmode="numeric" placeholder="Every 2000 mi"><button onclick="oilInt()">Save</button></div>
+    <div class="irow"><button class="primary" onclick="oilDone()">I just changed the oil</button></div>
+    <p class="sub" style="margin:8px 0 0">Set the odometer once to match the dash. The box counts miles from then on and reminds you when an oil change is due.</p></div>
+  <div class="card"><div class="lbl">Cluster view when sideways</div>
+    <div class="irow"><button class="toggle" id="clBtn" onclick="clToggle()">On</button></div>
+    <p class="sub" style="margin:8px 0 0">Turn the phone sideways on the Drive tab for Cobra-style gauges. Tap Tabs in the corner to get the normal screen back until you turn the phone again.</p></div>
+  <div class="card"><div class="lbl">Shift light</div>
+    <div class="irow"><button class="toggle" id="slBtn" onclick="slToggle()">On</button></div>
+    <p class="sub" style="margin:8px 0 0">Starts 2,000 RPM before the best shift point for the gear you're in, fills in from both edges, and flashes when it's time to shift.</p></div>
+  <div class="card"><div class="lbl">Alerts</div>
+    <div class="irow"><button onclick="testAlerts()">Test alerts</button></div>
+    <p class="sub" style="margin:8px 0 0">Shows every warning for 8 seconds and sounds the alarm, so you can check the volume and the box's buzzer. Red warnings: low oil pressure, lean at full throttle, coolant over 230°F, fuel pressure dropping. Yellow: running warm, lean at part throttle, fuel trims maxed, hot intake air, low fuel, charging, wideband not reading, IMRC plates not following the PCM, oil change due.</p></div>
+  <div class="card"><div class="lbl">F3 tune slot in use</div>
+    <div class="irow"><input id="slot" type="number" inputmode="numeric" placeholder="0 to 7"><button onclick="cmd('slot '+val('slot'))">Save</button></div></div>
+  <div class="card"><div class="lbl">Fuel sender</div>
+    <div class="g2" style="margin-top:10px"><button onclick="cmd('cal fuel empty')">Tank empty now</button><button onclick="cmd('cal fuel full')">Tank full now</button></div>
+    <p class="sub" style="margin:8px 0 0">Sender now <b id="fv">--</b> V</p></div>
+  <div class="card"><div class="lbl">Wideband transfer</div>
+    <div class="irow"><input id="wbs" placeholder="slope 0.1621"><input id="wbo" placeholder="offset 0.499"></div>
+    <div class="irow"><button onclick="cmd('wb '+val('wbs')+' '+val('wbo'))">Save</button></div></div>
+  <div class="card"><div class="lbl">Sensors in the box</div>
+    <div class="kv"><span>GPS</span><span id="sGps">--</span><span>Clutch switch</span><span id="sClu">--</span><span>G sensor</span><span id="sImu">--</span></div>
+    <p class="sub" style="margin:8px 0 0">The clutch switch sets itself up after about 5 seconds of steady cruising in 3rd, 4th or 5th. Press the pedal here to check it reads "pressed".</p></div>
+  <div class="card"><div class="lbl">Trip and security</div>
+    <div class="irow"><button onclick="cmd('trip reset')">Reset trip</button></div>
+    <div class="irow"><input id="pk" type="number" placeholder="New 6-digit passkey"><button onclick="cmd('passkey '+val('pk'))">Set</button></div>
+    <p class="sub" style="margin:8px 0 0">Battery <b id="vb">--</b> V · Coolant <b id="ect">--</b>°F · Intake <b id="iat">--</b>°F · Spark <b id="spk">--</b>°</p></div>
+</section>
+
+<!-- Music: the box is a Bluetooth media remote, so these work with YouTube Music or any player -->
+<div class="music">
+  <button aria-label="Previous" onclick="cmd('media prev')"><svg viewBox="0 0 24 24"><path d="M19 20 9 12l10-8v16zM5 19V5"/></svg></button>
+  <button class="mid" aria-label="Play or pause" onclick="cmd('media play')"><svg viewBox="0 0 24 24"><path d="M6 4l9 8-9 8zM17 5v14M21 5v14"/></svg></button>
+  <button aria-label="Next" onclick="cmd('media next')"><svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8V4zM19 5v14"/></svg></button>
+</div>
+
+<nav>
+  <button class="sel" data-tab="drive"><svg viewBox="0 0 24 24"><path d="M12 14l4-4"/><path d="M3.3 17a10 10 0 1 1 17.4 0"/></svg>Drive</button>
+  <button data-tab="perf"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></svg>Performance</button>
+  <button data-tab="car"><svg viewBox="0 0 24 24"><path d="M5 17h14M6 17v2M18 17v2M3 13l2-6h14l2 6v4H3z"/><circle cx="7.5" cy="13.5" r=".5"/><circle cx="16.5" cy="13.5" r=".5"/></svg>Car</button>
+  <button data-tab="logs"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>Logs</button>
+</nav>
+
+<!-- 0-60 run, full screen -->
+<div class="over" id="runOver">
+  <div id="rState">Come to a stop</div>
+  <div class="num" id="rClock">0.00</div>
+  <div id="rSub">The clock starts the moment the car moves</div>
+  <div class="btns"><button onclick="closeRun()">Close</button><button class="go" onclick="armRun()">Run again</button></div>
+</div>
+
+<!-- G meter, full screen -->
+<div class="over" id="gOver">
+  <canvas id="gcvBig" width="720" height="720"></canvas>
+  <div class="gline"><span>Accel<b class="num" id="gA2">--</b></span><span>Brake<b class="num" id="gB2">--</b></span><span>Corner<b class="num" id="gL2">--</b></span></div>
+  <div class="btns"><button onclick="closeG()">Close</button><button onclick="gReset()">Reset max</button></div>
+</div>
+
+<!-- Red warning, full screen -->
+<div class="over" id="warnOver">
+  <div id="wTitle"></div><div id="wVal" class="num"></div><div id="wDo"></div>
+  <button onclick="ackWarn()">Got it</button>
+</div>
+
+<!-- After End log -->
+<div class="sheet" id="logSheet">
+  <h3>Log saved</h3><div class="sub" id="logSheetTxt"></div>
+  <div class="btns"><button class="primary" id="sheetSend">Send to computer</button><button onclick="hideSheet()">Later</button></div>
+  <div class="prog" id="prog2"><div></div></div>
+</div>
+<div id="toast"></div>
+<div id="cluster">
+  <canvas id="clCv"></canvas>
+  <button class="clb" id="clPrev" aria-label="Previous" onclick="cmd('media prev')"><svg viewBox="0 0 24 24"><path d="M19 20 9 12l10-8v16zM5 19V5"/></svg></button>
+  <button class="clb" id="clPlay" aria-label="Play or pause" onclick="cmd('media play')"><svg viewBox="0 0 24 24"><path d="M6 4l9 8-9 8zM17 5v14M21 5v14"/></svg></button>
+  <button class="clb" id="clNext" aria-label="Next" onclick="cmd('media next')"><svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8V4zM19 5v14"/></svg></button>
+  <button id="clExit" onclick="clDismiss()">Tabs</button>
+  <button id="clTrip" aria-label="Hold to reset trip"></button>
+</div>
+<div id="sl"><i id="slL"></i><i id="slR"></i></div><div id="slFlash"></div>
+
+<script>
+const SVC='c0b40000-6f3d-4b8e-9a51-1996c0b7a000', U=n=>`c0b4000${n}-6f3d-4b8e-9a51-1996c0b7a000`;
+const RPM_SHIFT=6500;                       // shift light fills toward this
+let dev, cCmd, writing=Promise.resolve(), file=null, lastLog=null, logOn=false, logSecs=0, runOpen=false;
+window.carState={rpm:0,park:0,head:0,wl:null,wr:null,gx:0,gy:0,hold:{L:0,R:0}};   // read by the 3D car view
+let lastShiftN=null, lastDsN=null, lastRunKey='', lastShiftAt=0, tripMpg=null, park=false;
+const $=id=>document.getElementById(id), val=id=>$(id).value.trim();
+const fmt=(v,d=0)=>v==null?'--':Number(v).toFixed(d);
+const sec=v=>v==null?'--':Number(v).toFixed(2)+' s';
+const toast=t=>{const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2600)};
+/* Downshift history: last 5 rev-match scores as green (75+), yellow (50-74) or red (under 50) circles */
+const DSH=[], dsCol=s=>s>=75?'g':s>=50?'y':'r';
+function dsAdd(d){ DSH.push({s:Math.round(d.ds),df:d.df,dt:d.dt,t:performance.now()}); if(DSH.length>5) DSH.shift();
+  $('dsdots').innerHTML=DSH.map(x=>`<div class="${dsCol(x.s)}"><span>${x.s}<small>${x.df}→${x.dt}</small></span></div>`).join(''); }
+const grade=s=>s>=90?['Perfect','ok']:s>=75?['Good','ok']:s>=50?['OK','warn']:['Rough','bad'];
+const TIPS=['Clean launch. Do it the same way again.',
+  'It bogged. Launch with about 500 more RPM, or slip the clutch a little longer.',
+  'Wheelspin. Launch with about 500 less RPM, or roll into the throttle after the clutch bites.',
+  'Clutch came out slowly. Once the car is rolling, let it out quicker.',
+  'Slow 60 ft. Try a little more launch RPM.'];
+
+/* Tabs. Setup lives behind the gear icon to keep the bottom bar to four. */
+function show(tab){
+  document.querySelectorAll('section').forEach(x=>x.classList.toggle('sel',x.id==='tab-'+tab));
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('sel',x.dataset.tab===tab));
+  if(tab==='logs'&&cCmd) cmd('list');
+  if(tab==='perf'||tab==='drive') setTimeout(gDraw,0);
+  if(tab==='fuel'){ const lp=localStorage.getItem('lastPrice'); if(lp&&!$('fillprice').value) $('fillprice').value=lp; if(cCmd) cmd('fills'); }
+  scrollTo(0,0);
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+$('setupBtn').onclick=()=>show('setup');
+
+/* Bluetooth */
+$('connect').onclick=async()=>{
+  if(cCmd) return;
+  if(!navigator.bluetooth){toast('Open this page in Bluefy to use Bluetooth');return}
+  try{
+    dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]});
+    dev.addEventListener('gattserverdisconnected',onDrop);
+    await link();
+  }catch(e){toast('Not connected: '+e.message)}
+};
+// Reconnect by itself when the page opens, if this browser remembers the box (no tap needed).
+(async()=>{ try{ if(navigator.bluetooth&&navigator.bluetooth.getDevices){
+  const ds=await navigator.bluetooth.getDevices(); dev=ds.find(d=>d.name==='Cobra Box');
+  if(dev){ dev.addEventListener('gattserverdisconnected',onDrop); $('connTxt').textContent='Connecting'; await link(); } } }catch(e){ $('connTxt').textContent='Connect'; } })();
+async function link(){
+  const srv=await dev.gatt.connect(), s=await srv.getPrimaryService(SVC);
+  cCmd=await s.getCharacteristic(U(2));
+  const live=await s.getCharacteristic(U(1)), evt=await s.getCharacteristic(U(3)), fch=await s.getCharacteristic(U(4));
+  live.addEventListener('characteristicvaluechanged',e=>onLive(new TextDecoder().decode(e.target.value)));
+  evt.addEventListener('characteristicvaluechanged',e=>onEvt(new TextDecoder().decode(e.target.value)));
+  fch.addEventListener('characteristicvaluechanged',e=>onChunk(e.target.value));
+  await live.startNotifications(); await evt.startNotifications(); await fch.startNotifications();
+  document.body.classList.add('on'); $('connTxt').textContent='Connected';
+}
+async function onDrop(){
+  document.body.classList.remove('on'); $('connTxt').textContent='Reconnecting'; cCmd=null;
+  for(let i=0;i<20&&!cCmd;i++){try{await link()}catch(e){await new Promise(r=>setTimeout(r,1500))}}
+  if(!cCmd) $('connTxt').textContent='Connect';
+}
+function cmd(t){
+  if(!cCmd){toast('Not connected');return Promise.resolve()}
+  writing=writing.then(()=>cCmd.writeValue(new TextEncoder().encode(t))).catch(e=>toast(e.message));
+  return writing;
+}
+
+/* Live data */
+function chip(id,on,cls){const c=$(id);c.classList.toggle('show',!!on);c.classList.toggle(cls,!!on)}
+function onLive(txt){
+  let d; try{d=JSON.parse(txt)}catch{return}
+  clFeed(d);
+  if(d.f==='A'){
+    lastMph=d.mph; lastA=d; carState.rpm=d.rpm||0; slGear=d.g||0; slFeed(d.rpm);
+    $('mph').textContent=fmt(d.mph); $('rpm').textContent=d.rpm==null?'--':Number(d.rpm).toLocaleString('en-US',{maximumFractionDigits:0});
+    $('gear').textContent=d.g||'N';
+    // Gear for best MPG: green "▲ 5" to shift up, amber "▼ 3" when lugging
+    const ad=$('adv'), eg=d.eg||0, gg=d.g||0;
+    ad.classList.toggle('show',!!(eg&&gg&&eg!==gg)); ad.classList.toggle('down',eg<gg);
+    if(eg&&gg&&eg!==gg) ad.textContent=(eg>gg?'▲ ':'▼ ')+eg+' for MPG';
+    const p=Math.min(1,Math.max(0,((d.rpm||0)-3000)/(RPM_SHIFT-3000)));
+    const b=$('bar'); b.style.width=(p*100)+'%'; b.style.background=p>.92?'var(--red)':p>.7?'var(--amber)':'var(--green)';
+    $('afr').textContent=fmt(d.afr,1); $('oil').textContent=fmt(d.oil); $('fp').textContent=fmt(d.fp);
+    $('spk').textContent=fmt(d.spk,1); $('ect').textContent=fmt(d.ect); $('iat').textContent=fmt(d.iat);
+    if(runOpen&&lastC&&lastC.rs===1) $('rSub').textContent=d.rpm?`Launch RPM ${fmt(d.rpm)}`:'';
+  }else if(d.f==='B'){
+    $('mpg').textContent=fmt(d.mpg,1); $('trip').textContent=fmt(d.trip,1); tripMpg=d.trip;
+    $('gal').textContent=fmt(d.gal,1); $('range').textContent=fmt(d.rg);
+    $('tcost').textContent=d.tc==null?'$--':'$'+fmt(d.tc,2);
+    $('fTank').textContent=fmt(d.tm,1); $('fMiles').textContent=fmt(d.mf); $('fRange').textContent=d.rg==null?'--':fmt(d.rg)+' mi';
+    $('fGal').textContent=d.gal==null?'--':fmt(d.gal,1)+' gal'; $('fAvg').textContent=d.ma==null?'after 1st fill-up':fmt(d.ma,1)+' mpg';
+    $('fTrip').textContent=fmt(d.mi,1)+' mi · '+fmt(d.trip,1)+' mpg'+(d.tc==null?'':' · $'+fmt(d.tc,2));
+    onOdo(d);
+    const m=d.ma??d.tm; $('fCpm').textContent=(d.pr!=null&&m)?'$'+(d.pr/m).toFixed(3):'--';
+    $('fv').textContent=fmt(d.fv,2); $('vb').textContent=fmt(d.vb,1);
+    chip('c-fan',d.flo||d.fhi,d.fhi?'amber':'blue'); $('c-fan').textContent=d.fhi?'Fan high':'Fan';
+    chip('c-ac',d.ac,'blue'); chip('c-park',d.park,'amber');
+    park=!!d.park; carState.park=park?1:0; carState.wl=d.wl??null; carState.wr=d.wr??null; carState.head=d.hl?1:0; $('parkBtn').classList.toggle('lit',park); $('parkBtn').textContent=park?'Lights on':'Parking lights';
+    if(d.sn&&d.sn!==lastShiftN){
+      if(lastShiftN!==null){ $('shiftline').innerHTML=`<span class="ok">▲</span><b>${d.sf}→${d.st}</b> at <b class="num">${Number(d.sr).toLocaleString('en-US',{maximumFractionDigits:0})}</b> rpm`; lastShiftAt=Date.now(); }
+      lastShiftN=d.sn;
+    }
+  }else if(d.f==='G'){ onG(d); }
+  else if(d.f==='C'){ onRun(d); }
+  else if(d.f==='D'){
+    onAlerts(d.al||0); onImrc(d);
+    $('c-slot').textContent='Slot '+d.slot;
+    if(d.pn){ $('pn').textContent='#'+d.pn+' · '+fmt(d.ps,1)+' s';
+      $('pr').textContent=fmt(d.r0)+' to '+fmt(d.r1); $('pa').textContent=fmt(d.a0,1)+' to '+fmt(d.a1,1);
+      $('psp').textContent=fmt(d.s0,1)+'° to '+fmt(d.s1,1)+'°'; $('pi').textContent=fmt(d.ih)+' °F'; $('po').textContent=fmt(d.ol)+' psi'; $('pf').textContent=d.f0==null?'--':fmt(d.f0)+' to '+fmt(d.f1)+' psi'; }
+  }else if(d.f==='F'){ onShiftReport(d);
+  }else if(d.f==='E'){
+    // Rev match
+    if(d.dn&&d.ds!=null){
+      const [g,c]=grade(d.ds), diff=d.dr-d.dg;
+      if(d.dn!==lastDsN) dsAdd(d);
+      $('ds').textContent=fmt(d.ds); $('ds').className='num score '+c; $('dsl').textContent=g;
+      $('dd').textContent=`${d.df}→${d.dt}`; $('dr').textContent=`${fmt(d.dr)} / ${fmt(d.dg)}`; $('da').textContent=fmt(d.da)+` (${d.dn})`;
+      $('dtip').textContent=d.ds>=90?'Right on. Smooth.':diff<0?`About ${fmt(-diff)} RPM low: blip a little harder.`:`About ${fmt(diff)} RPM high: blip a little less.`;
+      if(d.dn!==lastDsN){ if(lastDsN!==null){ $('shiftline').innerHTML=`<span class="${c}">●</span> ▼ <b>${d.df}→${d.dt}</b> rev match <b class="num ${c}">${fmt(d.ds)}</b> ${g}`; } lastDsN=d.dn; }
+    }
+    // Launch
+    $('t6').textContent=sec(d.t6);
+    if(d.lsc!=null){ const [,c]=grade(d.lsc); $('lsc').textContent=fmt(d.lsc); $('lsc').className='num score '+c;
+      $('lr').textContent=fmt(d.lr); $('ls').textContent=sec(d.ls); $('lw').textContent=sec(d.lw); $('lm').textContent=fmt(d.lm); $('lpg').textContent=d.lpg==null?'--':fmt(d.lpg,2)+' g'; $('ltip').textContent=TIPS[d.lt]||''; }
+    lastE=d;
+    // Start-log status
+    setLog(!!d.lg, d.lgs||0);
+  }
+}
+
+/* IMRC plates: the PCM's open command vs the plate position signal, read from PCM memory over OBD.
+   The PCM opens them at about 3,250 rpm; position reads 0.49-0.88 V open, 0.98-5.0 V closed. */
+function onImrc(d){
+  const S=$('imrcState'), V=$('imrcV'), sub=$('imrcSub');
+  if(d.ic==null||d.ic<0||d.ip==null||d.ip<0){ S.textContent=d.id===0&&d.ic!=null?'No reply':'--'; S.className='v'; V.textContent='';
+    sub.textContent=d.id===0&&d.ic!=null?'The PCM is not answering memory reads':'Read from the PCM over OBD'; return; }
+  const posTxt=['closed','open','in between'][d.ip];
+  let txt, cls;
+  if(d.ic===1&&d.ip===1){ txt='OPEN'; cls='ok'; }
+  else if(d.ic===1){ txt='Told to open, reads '+posTxt; cls='bad'; }
+  else if(d.ip===1){ txt='Told to close, reads open'; cls='warn'; }
+  else { txt='Closed'; cls=''; }
+  S.textContent=txt; S.className='v '+cls; V.textContent=d.iv==null?'':fmt(d.iv,2)+' V';
+  const parts=[];
+  if(d.io||d.im) parts.push(`opened ${d.io} · missed ${d.im} this drive`);
+  if(d.ir!=null) parts.push(`last opened at ${fmt(d.ir)} rpm`);
+  if(d.ifl) parts.push('PCM fault set');
+  sub.textContent=parts.join(' · ')||'Opens at about 3,250 rpm';
+  $('imrcTile').classList.toggle('alertc',cls==='bad');
+}
+
+/* Alerts. Red = full screen + beeping until Got it. Yellow = banner (tap to hide until it clears). */
+const RED={1:['LEAN AT FULL THROTTLE','Lift off the throttle now.','afr'],
+  2:['LOW OIL PRESSURE','Pull over and shut the engine off.','oil'],
+  4:['ENGINE OVERHEATING','Coolant over 230°F. Ease off, pull over, and let it cool.','ect'],
+  1024:['FUEL PRESSURE DROPPING','Lift off the throttle. The pump or feed is not keeping up.','fp']};
+const AMBER={8:'Charging voltage off',16:'Running warm: coolant over 220°F',32:'Lean at part throttle',64:'Fuel trims maxed lean: check for a vacuum leak or weak pump',
+  128:'Hot intake air: power is down',256:'Fuel low',512:'Wideband not reading',2048:'IMRC plates not following the PCM',4096:'Oil change due'};
+let alAcked=0, alHidden=0, alNow=0, beepT=null, actx=null, lastA={};
+function onAlerts(al){
+  alNow=al; alAcked&=al; alHidden&=al;             // an alert that clears can come back
+  const red=Object.keys(RED).map(Number).filter(b=>al&b&&!(alAcked&b));
+  const amb=Object.keys(AMBER).map(Number).filter(b=>al&b&&!(alHidden&b));
+  if(red.length){ const [t,doit,k]=RED[red[0]]; $('wTitle').textContent=t; $('wDo').textContent=doit;
+    const v=lastA[k]; $('wVal').textContent=v==null?'':k==='afr'?fmt(v,1)+' AFR':k==='oil'||k==='fp'?fmt(v)+' psi':fmt(v)+'°F';
+    $('warnOver').classList.add('show'); if(!beepT){ beep(); beepT=setInterval(beep,1000); } }
+  else { $('warnOver').classList.remove('show'); clearInterval(beepT); beepT=null; }
+  // Banner: acked red warnings stay listed in red; yellow ones in amber
+  const redLeft=Object.keys(RED).map(Number).filter(b=>al&b&&(alAcked&b)).map(b=>RED[b][0]);
+  const a=$('alert'), msgs=redLeft.length?redLeft:amb.map(b=>AMBER[b]);
+  a.style.display=msgs.length?'block':'none'; a.textContent=msgs.join(' · '); a.className=redLeft.length?'':'amber';
+  $('oil').className=al&2?'bad':''; $('fp').className=al&1024?'bad':''; $('afr').classList.toggle('bad',!!(al&1)); $('afr').classList.toggle('warn',!!(al&32)&&!(al&1));
+}
+const RED_MASK=Object.keys(RED).reduce((m,b)=>m|b,0);
+function ackWarn(){ alAcked|=alNow&RED_MASK; onAlerts(alNow); }
+$('alert').onclick=()=>{ if($('alert').className==='amber'){ alHidden|=alNow&~RED_MASK; onAlerts(alNow); } };
+function testAlerts(){ cmd('alert test'); }
+// Sound needs one tap on the page first (iPhone rule); any tap unlocks it.
+function unlockAudio(){ try{ if(!actx) actx=new (window.AudioContext||window.webkitAudioContext)(); if(actx.state==='suspended') actx.resume(); }catch(e){} }
+document.addEventListener('touchstart',unlockAudio,{passive:true}); document.addEventListener('click',unlockAudio);
+function beep(){ if(!actx) return; const t=actx.currentTime;
+  [0,0.18].forEach(dt=>{ const o=actx.createOscillator(), g=actx.createGain(); o.type='square'; o.frequency.value=1900;
+    g.gain.setValueAtTime(0.0001,t+dt); g.gain.exponentialRampToValueAtTime(0.6,t+dt+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t+dt+0.13);
+    o.connect(g).connect(actx.destination); o.start(t+dt); o.stop(t+dt+0.14); }); }
+
+/* Shift light. RPM comes 10 times a second; between PCM readings it's extended along the current
+   climb rate (at most 0.3 s ahead) so the bar moves smoothly at full throttle. */
+let slP=0, slEst=0;
+let slOn=localStorage.getItem('shiftLight')!=='off', slR={rpm:0,rate:0,t:0}, slTg=[6500,6500,6500,6500], slGear=0;
+function slToggle(){ slOn=!slOn; localStorage.setItem('shiftLight',slOn?'on':'off'); slBtnTxt(); }
+function slBtnTxt(){ $('slBtn').textContent=slOn?'On':'Off'; $('slBtn').classList.toggle('lit',slOn); }
+slBtnTxt();
+function slFeed(rpm){ if(rpm==null) return; const now=performance.now();
+  if(rpm!==slR.rpm){ const dt=(now-slR.t)/1000; slR.rate=(dt>0.04&&dt<1)?(rpm-slR.rpm)/dt:0; slR.rpm=rpm; slR.t=now; } }
+function slFrame(){
+  const now=performance.now(), age=Math.min(0.3,(now-slR.t)/1000);
+  const est=slR.rpm+(slR.rate>0?slR.rate*age:0);
+  const target=slGear>=1&&slGear<=4?slTg[slGear-1]:6500, start=target-2000;
+  const p=slOn&&slGear!==5&&now-slR.t<1500?Math.max(0,Math.min(1,(est-start)/2000)):0;
+  slP=p; slEst=now-slR.t<1500?est:0;
+  const fl=$('slFlash'), L=$('slL'), R=$('slR');
+  document.body.classList.toggle('slon',p>0);
+  if(p<=0){ L.style.width=R.style.width='0'; fl.classList.remove('flash'); }
+  else{ const h=Math.round(55*(1-p)), c=a=>`hsla(${h},100%,52%,${a})`;
+    L.style.width=R.style.width=(p*50)+'%';
+    L.style.background=`linear-gradient(to right,${c(1)},${c(.75)} 70%,${c(.35)})`;
+    R.style.background=`linear-gradient(to left,${c(1)},${c(.75)} 70%,${c(.35)})`;
+    fl.classList.toggle('flash',p>=1); }
+  requestAnimationFrame(slFrame);
+}
+requestAnimationFrame(slFrame);
+
+
+/* Odometer and oil change reminder */
+let ODO={odo:null,ol:null,oi:null,os:0};
+const n0=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:0});
+function onOdo(d){
+  if(d.odo==null) return; ODO={odo:d.odo,ol:d.ol,oi:d.oi,os:d.os};
+  $('odoV').textContent=d.os?n0(d.odo)+' mi':'not set yet';
+  $('oilV').textContent=d.ol==null?'--':d.ol>=0?`in ${n0(d.ol)} mi (at ${n0(d.odo+d.ol)})`:`overdue by ${n0(-d.ol)} mi`;
+  $('oilV').className=d.ol!=null&&d.ol<0?'bad':d.ol!=null&&d.ol<150?'warn':'';
+  if(!$('oilInt').value&&d.oi) $('oilInt').placeholder=`Every ${n0(d.oi)} mi`;
+}
+function odoSet(){ const v=parseFloat(val('odoIn')); if(!(v>=0)){ toast('Type the dash odometer reading'); return; } cmd('odo set '+v); $('odoIn').value=''; }
+function oilInt(){ const v=parseInt(val('oilInt')); if(!(v>=250&&v<=20000)){ toast('Pick 250 to 20,000 miles'); return; } cmd('oil interval '+v); $('oilInt').value=''; }
+function oilDone(){ cmd('oil done'); }
+
+/* ---------- Cluster view ---------- */
+// Trip reset knob next to the tach (like the cluster's reset stem): hold it for one second.
+{ const t=$('clTrip'); let h=null;
+  const up=()=>{ clearTimeout(h); h=null; t.classList.remove('hold'); };
+  t.addEventListener('pointerdown',e=>{ e.preventDefault(); t.classList.add('hold'); h=setTimeout(()=>{ cmd('trip reset'); up(); },1000); });
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>t.addEventListener(ev,up)); }
+let clOn=localStorage.getItem('cluster')!=='off', clHide=false, CL={mph:0,mphS:0,oil:null,ect:null,afr:null,gal:null,mpg:null,trip:null,vb:null,g:0,eg:0,al:0,ic:-1,ip:-1,rpmS:0,oilS:0,ectS:0,afrS:0,galS:0};
+function clToggle(){ clOn=!clOn; localStorage.setItem('cluster',clOn?'on':'off'); clBtnTxt(); clCheck(); }
+function clBtnTxt(){ $('clBtn').textContent=clOn?'On':'Off'; $('clBtn').classList.toggle('lit',clOn); }
+clBtnTxt();
+function clDismiss(){ clHide=true; clCheck(); }
+function clLand(){ return matchMedia('(orientation:landscape) and (max-height:520px)').matches; }
+function clCheck(){ const on=clOn&&!clHide&&clLand()&&$('tab-drive').classList.contains('sel'); document.body.classList.toggle('clview',on); if(on) clSize(); }
+matchMedia('(orientation:landscape) and (max-height:520px)').addEventListener('change',()=>{ clHide=false; clCheck(); });
+addEventListener('resize',()=>{ clCheck(); });
+document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>setTimeout(clCheck,0)));
+function clFeed(d){
+  if(d.f==='A'){ CL.mph=d.mph??CL.mph; CL.oil=d.oil; CL.ect=d.ect; CL.afr=d.afr; CL.g=d.g||0; CL.eg=d.eg||0; }
+  else if(d.f==='B'){ CL.gal=d.gal; CL.mpg=d.mpg; CL.trip=d.trip; CL.tmi=d.mi; CL.vb=d.vb; }
+  else if(d.f==='D'){ CL.al=d.al||0; if(d.ic!=null){ CL.ic=d.ic; CL.ip=d.ip; } }
+}
+let clG=null, clW=0, clH=0, clDpr=1, clL={};
+function clSize(){
+  const cv=$('clCv'); clDpr=Math.min(3,devicePixelRatio||1); clW=cv.clientWidth; clH=cv.clientHeight;
+  cv.width=Math.round(clW*clDpr); cv.height=Math.round(clH*clDpr); clG=cv.getContext('2d');
+  // Layout after the '03-'04 Cobra cluster: speedo and tach side by side in the middle, temp + fuel on the
+  // left, air/fuel (where the boost gauge sits) + oil on the right, staggered, and the warning-lamp bar below.
+  const barH=Math.max(40,clH*0.12), top=clH*0.07, bot=clH-barH-clH*0.04;
+  const R=Math.min((bot-top)/2*0.97, clW*0.205, (clW/2-6)/2.95), cy=(top+bot)/2+clH*0.01;
+  const tx=clW/2-R*1.04, sx=clW/2+R*1.04;            // speedo left, tach right (like the car)
+  const sr=R*0.36;
+  clL={R,cy,tx,sx,sr,barH,barY:clH-barH-clH*0.02,
+    small:[{x:tx-R*1.22,y:cy-R*0.45,k:'ect'},{x:tx-R*1.55,y:cy+R*0.42,k:'fuel'},
+           {x:sx+R*1.22,y:cy-R*0.45,k:'afr'},{x:sx+R*1.55,y:cy+R*0.42,k:'oil'}]};
+  // Music buttons sit in the left half of the warning-lamp bar, like the cluster's own buttons.
+  const by=clL.barY+barH/2, bx=clW/2-R*2.9*0.255, sp=Math.min(56,barH*1.25);
+  { const t=$('clTrip'); t.style.left=(sx+R*0.86)+'px'; t.style.top=(cy+R*0.86)+'px'; }
+  [['clPrev',-sp],['clPlay',0],['clNext',sp]].forEach(([id,dx])=>{ const b=$(id); b.style.left=(bx+dx)+'px'; b.style.top=by+'px'; b.style.width=b.style.height=Math.round(barH*0.82)+'px'; });
+}
+const CRED='#d0121c', ITAL='italic 700', NUMF='"Arial Narrow","Helvetica Neue",Arial,sans-serif';
+function clFace(c,x,y,r){
+  // Silver face in a thin black rim, the way the gauges sit behind the lens.
+  c.fillStyle='#000'; c.beginPath(); c.arc(x,y,r*1.035,0,7); c.fill();
+  const gr=c.createRadialGradient(x-r*0.25,y-r*0.35,r*0.1,x,y,r*1.05);
+  gr.addColorStop(0,'#f2f3f4'); gr.addColorStop(.6,'#dcdee1'); gr.addColorStop(1,'#b7babf');
+  c.fillStyle=gr; c.beginPath(); c.arc(x,y,r,0,7); c.fill();
+}
+function clGlass(c,x,y,r){
+  c.save(); c.beginPath(); c.arc(x,y,r,0,7); c.clip();
+  const gr=c.createLinearGradient(x-r,y-r,x+r*0.3,y); gr.addColorStop(0,'rgba(255,255,255,.18)'); gr.addColorStop(1,'rgba(255,255,255,0)');
+  c.fillStyle=gr; c.beginPath(); c.ellipse(x-r*0.2,y-r*0.6,r*1.0,r*0.45,-0.4,0,7); c.fill(); c.restore();
+}
+function clCap(c,x,y,r){
+  const gr=c.createRadialGradient(x-r*0.3,y-r*0.35,r*0.05,x,y,r);
+  gr.addColorStop(0,'#5a5a5a'); gr.addColorStop(.45,'#1d1d1d'); gr.addColorStop(1,'#050505');
+  c.shadowColor='rgba(0,0,0,.45)'; c.shadowBlur=r*0.35; c.shadowOffsetY=r*0.12;
+  c.fillStyle=gr; c.beginPath(); c.arc(x,y,r,0,7); c.fill(); c.shadowBlur=0; c.shadowOffsetY=0;
+}
+function clNeedle(c,x,y,r,a,len,capR){
+  c.save(); c.translate(x,y); c.rotate(a);
+  c.shadowColor='rgba(0,0,0,.3)'; c.shadowBlur=r*0.02; c.shadowOffsetX=r*0.01; c.shadowOffsetY=r*0.015;
+  c.fillStyle=CRED; c.beginPath(); c.moveTo(0,-r*0.03); c.lineTo(r*len,-r*0.006); c.lineTo(r*len,r*0.006); c.lineTo(0,r*0.03); c.closePath(); c.fill();
+  c.restore(); clCap(c,x,y,r*(capR||0.17));
+}
+// Big gauge: 0 at about 7:30, top of scale at about 4:30.
+const A0=Math.PI*0.72, SW=Math.PI*1.56;
+function clBig(c,x,y,r,lo,max,major,minor,lbl,val,redFrom){
+  clFace(c,x,y,r);
+  for(let v=lo;v<=max+1e-6;v+=minor){ const a=A0+SW*(v-lo)/(max-lo), M=Math.abs(v/major-Math.round(v/major))<1e-6, red=redFrom!=null&&v>=redFrom-1e-6;
+    c.strokeStyle=red?CRED:'#111'; c.lineWidth=red?r*0.05:(M?r*0.024:r*0.012);
+    const r1=r*0.96, r0=red?r*0.80:(M?r*0.82:r*0.89);
+    c.beginPath(); c.moveTo(x+Math.cos(a)*r0,y+Math.sin(a)*r0); c.lineTo(x+Math.cos(a)*r1,y+Math.sin(a)*r1); c.stroke(); }
+  c.fillStyle='#111'; c.textAlign='center'; c.textBaseline='middle'; c.font=`${ITAL} ${Math.round(r*0.17)}px ${NUMF}`;
+  for(let v=lo;v<=max+1e-6;v+=major){ const a=A0+SW*(v-lo)/(max-lo); c.fillText(String(lbl(v)),x+Math.cos(a)*r*0.66,y+Math.sin(a)*r*0.66); }
+  return A0+SW*(Math.max(lo,Math.min(max*1.02,val))-lo)/(max-lo);
+}
+function clLcd(c,x,y,w,h,txt){
+  c.fillStyle='#120f0c'; c.beginPath(); c.roundRect(x-w/2,y-h/2,w,h,h*0.08); c.fill();
+  c.fillStyle='#ff8a3a'; c.shadowColor='rgba(255,120,40,.35)'; c.shadowBlur=3; c.textAlign='center'; c.textBaseline='middle';
+  c.font=`500 ${Math.round(h*0.66)}px ui-monospace,Menlo,monospace`; c.fillText(txt,x,y+h*0.03); c.shadowBlur=0;
+}
+// SVT logo like the one on the tach: red italic letters with a thin dark outline.
+function clSvt(c,x,y,R){
+  c.save(); c.font=`italic 900 ${Math.round(R*0.15)}px "Arial Black","Helvetica Neue",Arial,sans-serif`; c.textAlign='center'; c.textBaseline='middle';
+  c.lineWidth=R*0.012; c.strokeStyle='#3a0003'; c.strokeText('SVT',x,y);
+  const gr=c.createLinearGradient(0,y-R*0.07,0,y+R*0.07); gr.addColorStop(0,'#ff2a33'); gr.addColorStop(1,'#b5000b');
+  c.fillStyle=gr; c.fillText('SVT',x,y); c.restore();
+}
+// Small gauge: needle pivots at the centre and sweeps the top ~110 degrees, red marks at the bad end.
+function clSmall(c,x,y,r,lo,hi,val,lblLo,lblHi,icon,redLo,redHi){
+  clFace(c,x,y,r);
+  const a0=-Math.PI/2-1.0, a1=-Math.PI/2+1.0, A=v=>a0+(a1-a0)*(v-lo)/(hi-lo);
+  for(let i=0;i<=4;i++){ const v=lo+(hi-lo)*i/4, red=(redLo!=null&&v<=redLo+1e-6)||(redHi!=null&&v>=redHi-1e-6), a=A(v);
+    c.strokeStyle=red?CRED:'#111'; c.lineWidth=red?r*0.07:(i%2?r*0.025:r*0.04);
+    c.beginPath(); c.moveTo(x+Math.cos(a)*r*(red?0.7:0.74),y+Math.sin(a)*r*(red?0.7:0.74)); c.lineTo(x+Math.cos(a)*r*0.93,y+Math.sin(a)*r*0.93); c.stroke(); }
+  c.fillStyle='#111'; c.textAlign='center'; c.textBaseline='middle'; c.font=`${ITAL} ${Math.round(r*0.26)}px ${NUMF}`;
+  c.fillText(lblLo,x+Math.cos(a0)*r*0.5,y+Math.sin(a0)*r*0.5+r*0.06); c.fillText(lblHi,x+Math.cos(a1)*r*0.5,y+Math.sin(a1)*r*0.5+r*0.06);
+  c.font=`600 ${Math.round(r*0.15)}px ${NUMF}`; c.fillText(icon,x,y+r*0.5);
+  const v=val==null?lo:Math.max(lo,Math.min(hi,val));
+  clNeedle(c,x,y,r,A(v),0.88,0.24); clGlass(c,x,y,r);
+}
+// Warning lamps in the bar under the gauges.
+const LAMPS=[[2,'OIL','#ff2a2a'],[4|16,'TEMP','#ff2a2a'],[1|32|64,'LEAN','#ff2a2a'],[1024,'FUEL PSI','#ff2a2a'],[2048,'IMRC','#ffb000'],[256,'LOW FUEL','#ffb000'],[4096,'OIL CHG','#ffb000'],[8,'CHARGE','#ff2a2a'],[512,'WB','#ffb000']];
+function clDraw(){
+  requestAnimationFrame(clDraw);
+  if(!document.body.classList.contains('clview')||!clG) return;
+  const c=clG, L=clL, R=L.R; c.setTransform(clDpr,0,0,clDpr,0,0);
+  // black housing with a slight lens sheen across the top
+  c.fillStyle='#060606'; c.fillRect(0,0,clW,clH);
+  let gr=c.createLinearGradient(0,0,0,clH*0.5); gr.addColorStop(0,'rgba(255,255,255,.07)'); gr.addColorStop(1,'rgba(255,255,255,0)');
+  c.fillStyle=gr; c.beginPath(); c.ellipse(clW/2,clH*0.05,clW*0.55,clH*0.3,0,0,7); c.fill();
+  const k=0.25; CL.rpmS+=k*(slEst-CL.rpmS); CL.mphS+=k*((CL.mph||0)-CL.mphS);
+  CL.oilS+=k*((CL.oil??0)-CL.oilS); CL.ectS+=k*((CL.ect??100)-CL.ectS); CL.afrS+=k*((CL.afr??14.7)-CL.afrS); CL.galS+=k*((CL.gal??0)-CL.galS);
+  // small gauges first (the big ones overlap them, like the real cluster)
+  const sm=L.sr;
+  for(const s of L.small){
+    if(s.k==='ect') clSmall(c,s.x,s.y,sm,100,260,CL.ect==null?null:CL.ectS,'C','H','TEMP',null,230);
+    if(s.k==='fuel') clSmall(c,s.x,s.y,sm,0,15.4,CL.gal==null?null:CL.galS,'E','F','FUEL',0,null);
+    if(s.k==='afr') clSmall(c,s.x,s.y,sm,10,18,CL.afr==null?null:CL.afrS,'10','18','AIR/FUEL',null,16);
+    if(s.k==='oil') clSmall(c,s.x,s.y,sm,0,80,CL.oil==null?null:CL.oilS,'L','H','OIL',0,null);
+  }
+  // the actual numbers under the side gauges
+  c.fillStyle='#d8d8d8'; c.font=`600 ${Math.round(sm*0.34)}px ui-monospace,Menlo,monospace`; c.textAlign='center'; c.textBaseline='middle';
+  const rd={ect:CL.ect==null?'--':Math.round(CL.ect)+'°F',fuel:CL.gal==null?'--':CL.gal.toFixed(1)+' gal',afr:CL.afr==null?'--':CL.afr.toFixed(1),oil:CL.oil==null?'--':Math.round(CL.oil)+' psi'};
+  for(const s of L.small) c.fillText(rd[s.k],s.x,s.y+sm*1.3);
+  // speedo (left): 10-160 mph with a small km/h scale inside
+  const sa=clBig(c,L.tx,L.cy,R,0,160,20,10,v=>v===0?'':v,CL.mphS,null);
+  c.fillStyle='#111'; c.font=`${ITAL} ${Math.round(R*0.075)}px ${NUMF}`;
+  c.font=`${ITAL} ${Math.round(R*0.06)}px ${NUMF}`; for(let k2=40;k2<=220;k2+=60){ const a=A0+SW*(k2/1.609)/160; c.fillText(String(k2),L.tx+Math.cos(a)*R*0.45,L.cy+Math.sin(a)*R*0.45); }
+  c.font=`${ITAL} ${Math.round(R*0.075)}px ${NUMF}`; c.fillText('MPH',L.tx-R*0.17,L.cy+R*0.3); c.fillText('km/h',L.tx+R*0.17,L.cy+R*0.3);
+  c.font=`600 ${Math.round(R*0.06)}px ${NUMF}`; c.fillText(`TRIP ${CL.tmi==null?'--':CL.tmi.toFixed(1)} MI`,L.tx,L.cy+R*0.41); c.fillText(`AVG ${CL.trip==null?'--':CL.trip.toFixed(1)} MPG`,L.tx,L.cy+R*0.49);
+  clLcd(c,L.tx,L.cy+R*0.64,R*0.42,R*0.16,CL.mph!=null?String(Math.round(CL.mph)):'---');
+  clNeedle(c,L.tx,L.cy,R,sa,0.92); clGlass(c,L.tx,L.cy,R);
+  // tach (right): 0-8, red marks from 6,500
+  const ta=clBig(c,L.sx,L.cy,R,0,8000,1000,500,v=>v/1000,CL.rpmS,6500);
+  clSvt(c,L.sx,L.cy-R*0.3,R);
+  c.fillStyle='#777'; c.font=`600 ${Math.round(R*0.05)}px ${NUMF}`; c.textAlign='center'; c.fillText('HOLD: TRIP RESET',L.sx+R*0.86,L.cy+R*0.86+R*0.17);
+  c.fillStyle='#111'; c.font=`${ITAL} ${Math.round(R*0.075)}px ${NUMF}`; c.fillText('RPM x 1000',L.sx,L.cy+R*0.3);
+  c.font=`600 ${Math.round(R*0.06)}px ${NUMF}`; c.fillStyle=ODO.ol!=null&&ODO.ol<0?CRED:'#111';
+  c.fillText(ODO.odo==null?'ODO --':`ODO ${n0(ODO.odo)}  ·  OIL ${ODO.ol==null?'--':ODO.ol>=0?'IN '+n0(ODO.ol):'DUE'}`,L.sx,L.cy+R*0.42); c.fillStyle='#111';
+  const gtxt=CL.g?String(CL.g):'N', tip=CL.eg&&CL.g&&CL.eg!==CL.g?(CL.eg>CL.g?' ^':' v')+CL.eg:'';
+  clLcd(c,L.sx,L.cy+R*0.6,R*0.5,R*0.16,'GEAR '+gtxt+tip);
+  clNeedle(c,L.sx,L.cy,R,ta,0.92); clGlass(c,L.sx,L.cy,R);
+  // shift lights: arc of LEDs over the tach, both ends toward the middle, yellow to red, flash at the shift point
+  const N=15, p=slP, flash=p>=1&&(performance.now()%180)<90, lit=Math.round(p*Math.ceil(N/2));
+  for(let i=0;i<N;i++){
+    const a=-Math.PI/2+(i-(N-1)/2)*0.1, rr=R*1.12, x=L.sx+Math.cos(a)*rr, y=L.cy+Math.sin(a)*rr;
+    const d=Math.min(i,N-1-i), on=p>=1?flash:d<lit, h=Math.round(55*(1-d/((N-1)/2)));
+    c.fillStyle=on?(p>=1?'#ff1a1a':`hsl(${h},100%,52%)`):'#222';
+    if(on){ c.shadowColor=c.fillStyle; c.shadowBlur=R*0.07; }
+    c.beginPath(); c.arc(x,y,R*0.03,0,7); c.fill(); c.shadowBlur=0;
+  }
+  // downshift rev-match circles over the speedo (last 5, newest on the right; the newest pulses for 2 s)
+  { const M=5, rr=R*1.13, cr=R*0.062, COL={g:'#2fd35a',y:'#ffc21a',r:'#ff3b30'}, now=performance.now();
+    c.textAlign='center'; c.textBaseline='middle';
+    for(let i=0;i<M;i++){
+      const a=-Math.PI/2+(i-(M-1)/2)*0.135, x=L.tx+Math.cos(a)*rr, y=L.cy+Math.sin(a)*rr, e=DSH[DSH.length-M+i];
+      const fresh=e&&i===M-1&&now-e.t<2000, k=fresh?1+0.25*Math.abs(Math.sin((now-e.t)/160)):1;
+      c.fillStyle=e?COL[dsCol(e.s)]:'#222';
+      if(e){ c.shadowColor=c.fillStyle; c.shadowBlur=R*(fresh?0.12:0.05); }
+      c.beginPath(); c.arc(x,y,cr*k,0,7); c.fill(); c.shadowBlur=0;
+      if(e){ c.fillStyle=dsCol(e.s)==='r'?'#fff':'#000'; c.font=`800 ${Math.round(cr*1.05)}px "Helvetica Neue",Arial`; c.fillText(String(e.s),x,y+cr*0.05); }
+    }
+    { const a=-Math.PI/2-((M-1)/2)*0.135-0.11; c.fillStyle='#666'; c.font=`600 ${Math.round(R*0.045)}px ${NUMF}`; c.textAlign='right';
+      c.fillText('REV MATCH',L.tx+Math.cos(a)*rr,L.cy+Math.sin(a)*rr); }
+    if(DSH.length){ const e=DSH[DSH.length-1]; c.fillStyle='#888'; c.font=`600 ${Math.round(R*0.05)}px ${NUMF}`; c.textAlign='left';
+      const a=-Math.PI/2+((M-1)/2)*0.135+0.11; c.fillText(`${e.df}→${e.dt}`,L.tx+Math.cos(a)*rr,L.cy+Math.sin(a)*rr); }
+  }
+  // warning-lamp bar: music buttons on the left half (real buttons over it), lamps on the right half
+  const bw=R*2.9, bx=clW/2-bw/2, by=L.barY, bh=L.barH;
+  c.fillStyle='#141414'; c.strokeStyle='#2c2c2c'; c.lineWidth=1.5;
+  c.beginPath(); c.roundRect(bx,by,bw*0.49,bh,bh*0.25); c.fill(); c.stroke();
+  c.beginPath(); c.roundRect(bx+bw*0.51,by,bw*0.49,bh,bh*0.25); c.fill(); c.stroke();
+  const lamps=LAMPS.map(l=>[l,!!(CL.al&l[0])]);
+  if(CL.ic>=0) lamps.splice(4,0,[[0,'IMRC OPEN','#3dff6a'],CL.ic===1&&CL.ip===1]);
+  const shown=lamps.filter(x=>x[1]).concat(lamps.filter(x=>!x[1])).slice(0,6), lw=bw*0.49/shown.length;
+  c.textAlign='center'; c.textBaseline='middle'; c.font=`700 ${Math.round(bh*0.24)}px "Helvetica Neue",Arial`;
+  shown.forEach(([l,on],i)=>{ const x=bx+bw*0.51+lw*(i+0.5), y=by+bh/2;
+    c.fillStyle=on?l[2]:'#3a3a3a'; if(on){ c.shadowColor=l[2]; c.shadowBlur=8; }
+    const parts=l[1].split(' '); parts.forEach((t,j)=>c.fillText(t,x,y+(j-(parts.length-1)/2)*bh*0.28)); c.shadowBlur=0; });
+}
+requestAnimationFrame(clDraw);
+setTimeout(clCheck,0);
+
+/* Short-shift report for the last full-throttle pull */
+let lastPullN=null;
+function onShiftReport(d){
+  const tg=(d.tg||'').split(',').map(Number);
+  if(tg.length===4&&tg.every(x=>x>3000)) slTg=tg;
+  if(tg.length===4&&tg.some(x=>x&&x!==6500)) $('ssNote').textContent='Best shift RPM learned from your pulls: '+tg.map((x,i)=>`${i+1}→${i+2} ${x.toLocaleString('en-US')}`).join(' · ')+'. Limiter is 7,000.';
+  if(!d.sh) return;
+  const rows=d.sh.split(';').map(r=>r.split(',').map(Number));
+  $('ssRows').innerHTML=rows.map(([f,r,t])=>{ const diff=r-t, short=diff< -450;
+    return `<tr><td>${f}→${f+1}</td><td class="${short?'bad':'ok'}">${r.toLocaleString('en-US')}</td><td>${t.toLocaleString('en-US')}</td><td class="${short?'bad':'ok'}">${short?'short '+(-diff).toLocaleString('en-US'):'✓'}</td></tr>`; }).join('');
+  const worst=rows.reduce((w,x)=>(x[1]-x[2])<(w?w[1]-w[2]:0)?x:w,null);
+  $('ssHead').innerHTML=d.ss?`<span class="bad">Short-shifted ${d.ss} of ${rows.length}</span>`+(worst?` · ${worst[0]}→${worst[0]+1} was ${(worst[2]-worst[1]).toLocaleString('en-US')} RPM early`:''):`<span class="ok">All ${rows.length} shifts on target</span>`;
+  if(d.pn!==lastPullN){ if(lastPullN!==null&&d.ss&&worst) $('shiftline').innerHTML=`<span class="bad">●</span>Short shift <b>${worst[0]}→${worst[0]+1}</b> at <b class="num">${worst[1].toLocaleString('en-US')}</b>, hold to <b class="num">${worst[2].toLocaleString('en-US')}</b>`; lastPullN=d.pn; }
+}
+
+/* Fuel: fill-ups and history */
+let fillRows=[], fillCollect=false;
+function saveFill(){
+  const g=parseFloat(val('fillgal')), p=parseFloat(val('fillprice'));
+  if(!(g>0)){ toast('Type the gallons from the pump'); return; }
+  if(p>0) localStorage.setItem('lastPrice',p);
+  cmd(`fill ${g} ${p>0?p:0} ${Math.floor(Date.now()/1000)}`).then(()=>setTimeout(()=>cmd('fills'),800));
+  $('fillgal').value='';
+}
+function renderFills(factor){
+  const r=fillRows.slice().reverse();
+  $('fills').innerHTML=r.map(x=>{ const [ts,gal,pr,mi,mpg]=x.split(',');
+    const dt=+ts?new Date(ts*1000).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'--';
+    return `<tr><td>${dt}</td><td>${fmt(gal,1)}</td><td>${mi?fmt(mi):'--'}</td><td>${mpg?fmt(mpg,1):'--'}</td><td>${pr&&gal?fmt(pr*gal,2):'--'}</td></tr>`; }).join('')||'<tr><td colspan=5 class="sub">No fill-ups yet</td></tr>';
+  $('fFactor').textContent=factor?`MPG correction factor ${factor} (1.000 = the box's count matched the pump exactly).`:'';
+}
+
+/* G meter. The box's own G sensor is the source; until it is installed (or if it is missing),
+   the phone's motion sensor stands in, with the same zero-and-learn setup. */
+let lastMph=null, boxG=0, gOpen=false, gTrail=[], gMax={a:0,b:0,l:0}, gNow={x:null,y:null};
+function onG(d){
+  if(d.r!=null) slFeed(d.r);
+  if(d.gp!=null){
+    $('sGps').textContent=d.gp===2?d.gs+' satellites, locked':d.gp===1?'searching ('+d.gs+' satellites)':'not found';
+    $('sClu').textContent=d.cl===1?'pressed':d.cl===0?'released':'learning';
+    $('sImu').textContent=d.i===2?'ready':d.i===1?'learning forward':'not found';
+    const tail=' Every run, shift and pull is also saved on the box.';
+    $('timedBy').textContent=d.ts===2?`Timed by GPS (${d.gs} satellites, 20 speed readings a second): within about ±0.05 s.`+tail
+      :d.ts===1?'Timed by the G sensor blended with PCM speed (100 readings a second, wheelspin caught): within about ±0.1 s.'+tail
+      :'Speed comes from the PCM, so times are about ±0.2 s. Use them to compare your own runs.'+tail;
+  }
+  boxG=d.i;
+  if(d.i===0){ $('gsrc').textContent=phoneG.on?'· phone sensor':''; return; }   // no sensor in the box: phone fills in
+  $('gsrc').textContent=d.i===1?'· learning forward':'';
+  gNow={x:d.x,y:d.y}; gMax={a:d.am||0,b:d.bm||0,l:d.lm||0}; gDraw();
+}
+function gZero(){ if(boxG) cmd('g zero'); else phoneG.zero(); }
+function gReset(){ if(boxG) cmd('g reset'); else { gMax={a:0,b:0,l:0}; gDraw(); } }
+function openG(){ gOpen=true; $('gOver').classList.add('show'); gDraw(); }
+function closeG(){ gOpen=false; $('gOver').classList.remove('show'); }
+function gPaint(cv,big){
+  const c=cv.getContext('2d'), W=cv.width, R=W/2-6, k=R/1.2, cx=W/2, cy=W/2;   // outer ring = 1.2 g
+  c.clearRect(0,0,W,W);
+  c.strokeStyle='#2c323b'; c.lineWidth=big?3:2;
+  [0.5,1.0].forEach(r=>{c.beginPath();c.arc(cx,cy,r*k,0,7);c.stroke()});
+  c.beginPath();c.moveTo(cx-R,cy);c.lineTo(cx+R,cy);c.moveTo(cx,cy-R);c.lineTo(cx,cy+R);c.stroke();
+  c.fillStyle='#8e97a5'; c.font=`600 ${big?26:20}px system-ui`; c.textAlign='center';
+  c.fillText('ACCEL',cx,big?34:26); c.fillText('BRAKE',cx,W-(big?14:10));
+  c.font=`600 ${big?22:17}px system-ui`; [0.5,1.0].forEach(r=>c.fillText(r.toFixed(1)+'g',cx+r*k*0.707+(big?20:16),cy-r*k*0.707-4));
+  // max marks
+  c.fillStyle='#ffb224';
+  [[0,-gMax.a],[0,gMax.b],[gMax.l,0],[-gMax.l,0]].forEach(([x,y])=>{ if(x||y){c.beginPath();c.arc(cx+x*k,cy+y*k,big?7:5,0,7);c.fill()} });
+  // trail (last ~2 s) and dot. Up = speeding up, right = turning right.
+  gTrail.forEach((p,i)=>{ c.fillStyle=`rgba(76,155,255,${(i+1)/gTrail.length*0.5})`; c.beginPath(); c.arc(cx+p.x*k,cy-p.y*k,big?6:4,0,7); c.fill(); });
+  if(gNow.x!=null){ c.fillStyle='#ff4d4f'; c.beginPath(); c.arc(cx+gNow.x*k,cy-gNow.y*k,big?20:14,0,7); c.fill(); }
+}
+function gDraw(){
+  carState.gx=gNow.x||0; carState.gy=gNow.y||0;
+  if(gNow.x!=null){ gTrail.push({...gNow}); if(gTrail.length>20) gTrail.shift(); }
+  const y=gNow.y, x=gNow.x, f=v=>v==null?'--':Math.abs(v).toFixed(2);
+  const A=y!=null&&y>0?y:0, B=y!=null&&y<0?-y:0;
+  $('gA').textContent=y==null?'--':f(A); $('gB').textContent=y==null?'--':f(B); $('gL').textContent=f(x);
+  $('gAm').textContent=gMax.a.toFixed(2); $('gBm').textContent=gMax.b.toFixed(2); $('gLm').textContent=gMax.l.toFixed(2);
+  if($('tab-perf').classList.contains('sel')) gPaint($('gcv'),false);
+  if($('tab-drive').classList.contains('sel')){ gPaint($('gcvMini'),false); $('gA3').textContent=$('gA').textContent; $('gB3').textContent=$('gB').textContent; $('gL3').textContent=$('gL').textContent; }
+  if(gOpen){ gPaint($('gcvBig'),true); $('gA2').textContent=$('gA').textContent; $('gB2').textContent=$('gB').textContent; $('gL2').textContent=$('gL').textContent; }
+}
+// Phone motion sensor fallback (same method as the box: Zero sets "down", forward learns from speed changes).
+const phoneG={on:false,raw:[0,0,0],up:null,fwd:null,sum:[0,0,0],n:0,flip:1,corr:0,pm:null,pt:0,dv:0,last:0,
+  load(){ try{const s=JSON.parse(localStorage.getItem('phoneG')||'null'); if(s){this.up=s.up;this.fwd=s.fwd;this.flip=s.flip||1;}}catch(e){} },
+  save(){ try{localStorage.setItem('phoneG',JSON.stringify({up:this.up,fwd:this.fwd,flip:this.flip}))}catch(e){} },
+  async start(){
+    if(this.on||!window.DeviceMotionEvent) return;
+    try{ if(DeviceMotionEvent.requestPermission&&await DeviceMotionEvent.requestPermission()!=='granted') return; }catch(e){ return; }
+    this.on=true; this.load(); addEventListener('devicemotion',e=>this.onMotion(e));
+  },
+  async zero(){ await this.start(); if(!this.on){ toast('Motion sensor not available in this browser'); return; }
+    setTimeout(()=>{ const u=this.raw.slice(), m=Math.hypot(...u); if(m<1){toast('Hold still and try again');return}
+      this.up=u.map(v=>v/m); this.fwd=null; this.n=0; this.sum=[0,0,0]; this.corr=0; this.flip=1; this.save();
+      toast('Zeroed. Forward learns itself on the next few launches and stops.'); },600); },
+  onMotion(e){
+    if(boxG) return;   // the box sensor is in: ignore the phone
+    const a=e.accelerationIncludingGravity; if(!a||a.x==null) return;
+    const v=[a.x,a.y,a.z].map(x=>x/9.81); for(let i=0;i<3;i++) this.raw[i]+=0.12*(v[i]-this.raw[i]);
+    const now=performance.now(); if(now-this.last<100) return; this.last=now;
+    if(lastMph!=null){ if(this.pm!=null&&now>this.pt){ const dt=(now-this.pt)/1000; if(dt>0.05&&dt<1.5) this.dv+=0.5*((lastMph-this.pm)/dt-this.dv); } if(lastMph!==this.pm){this.pm=lastMph;this.pt=now;} }
+    if(!this.up){ $('gsrc').textContent='· phone sensor, tap Zero'; return; }
+    const dot=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2], k=dot(this.raw,this.up), h=this.raw.map((x,i)=>x-k*this.up[i]);
+    if(Math.abs(this.dv)>3&&lastMph>3){ const s=this.dv>0?1:-1; for(let i=0;i<3;i++) this.sum[i]+=s*h[i];
+      if(++this.n>=15){ const kk=dot(this.sum,this.up), f=this.sum.map((x,i)=>x-kk*this.up[i]), m=Math.hypot(...f);
+        if(m>1e-6){ const u=f.map(x=>x/m); this.fwd=this.fwd?this.fwd.map((x,i)=>x+0.2*(u[i]-x)):u; const mm=Math.hypot(...this.fwd); this.fwd=this.fwd.map(x=>x/mm); this.save(); }
+        this.n=0; this.sum=[0,0,0]; } }
+    if(!this.fwd){ $('gsrc').textContent='· phone sensor, learning forward'; return; }
+    $('gsrc').textContent='· phone sensor';
+    const f=this.fwd,u=this.up, right=[f[1]*u[2]-f[2]*u[1],f[2]*u[0]-f[0]*u[2],f[0]*u[1]-f[1]*u[0]];
+    let x=dot(h,right)*this.flip; const y=dot(h,f);
+    // Left/right check from the gyro: turning right means yaw is clockwise seen from above.
+    const r=e.rotationRate; if(r&&lastMph>10&&Math.abs(x)>0.15){ const yaw=(r.beta*u[0]+r.gamma*u[1]+r.alpha*u[2]); this.corr+=Math.sign(x)*Math.sign(-yaw);
+      if(this.corr<-20){ this.flip*=-1; this.corr=0; this.save(); } if(this.corr>40) this.corr=40; }
+    gNow={x,y}; gMax.a=Math.max(gMax.a,y); gMax.b=Math.max(gMax.b,-y); gMax.l=Math.max(gMax.l,Math.abs(x)); gDraw();
+  }};
+phoneG.load();
+document.addEventListener('click',()=>{ if(!boxG&&phoneG.up) phoneG.start(); },{once:true});   // iPhone needs a tap before motion data
+
+/* 0-60 run */
+let lastC=null, lastE=null;
+function openRun(){ runOpen=true; document.body.classList.add('runopen'); $('runOver').classList.add('show'); armRun(); }
+function closeRun(){ runOpen=false; document.body.classList.remove('runopen'); $('runOver').classList.remove('show'); }
+function armRun(){ cmd('run arm'); $('rClock').textContent='0.00'; $('rSub').textContent='The clock starts the moment the car moves'; }
+function onRun(d){
+  lastC=d;
+  $('t30').textContent=sec(d.t30); $('t60').textContent=sec(d.t60); $('t100').textContent=sec(d.t100);
+  $('e8').textContent=d.e8==null?'--':sec(d.e8)+' @ '+fmt(d.m8,1); $('e4').textContent=d.e4==null?'--':sec(d.e4)+' @ '+fmt(d.m4,1); $('r37').textContent=sec(d.r37);
+  const key=[d.t60,d.e8,d.e4].join('|');
+  if(d.rs===3&&d.t30!=null&&key!==lastRunKey){ lastRunKey=key;
+    setTimeout(()=>$('runs').insertAdjacentHTML('afterbegin',`<tr><td>${fmt(d.t60,2)}</td><td>${lastE?fmt(lastE.t6,2):'--'}</td><td>${lastE?fmt(lastE.lsc):'--'}</td><td>${fmt(d.e4,2)}</td></tr>`),600); }
+  if(!runOpen) return;
+  const st=$('rState');
+  st.className=d.rs===1?'ready':'';
+  st.textContent=['Come to a stop','READY · GO','Running','Done'][d.rs]||'';
+  if(d.rs===2){ $('rClock').textContent=d.t60!=null?fmt(d.t60,2):fmt(d.el,2); $('rSub').textContent=d.t60!=null?'0-60 · keep going for the 1/4 or lift':`${fmt(d.ft)} ft`; }
+  if(d.rs===3){ if(d.t60!=null){ $('rClock').textContent=fmt(d.t60,2);
+      $('rSub').innerHTML=`0-60 · 60 ft ${lastE?fmt(lastE.t6,2):'--'} s · launch <b>${lastE?fmt(lastE.lsc):'--'}</b>`+(lastE&&lastE.lsc!=null?`<br>${TIPS[lastE.lt]}`:''); }
+    else $('rSub').textContent='Lifted before 60. Tap Run again.'; }
+}
+
+/* Start / End log and sending */
+function setLog(on,secs){
+  logOn=on; logSecs=secs;
+  const t=on?`End log ${Math.floor(secs/60)}:${String(Math.floor(secs%60)).padStart(2,'0')}`:'Start log';
+  ['recBtn','recBtn2'].forEach(id=>$(id).classList.toggle('live',on));
+  $('recTxt').textContent=t; $('recTxt2').textContent=t;
+  chip('c-log',on,'red');
+}
+function toggleLog(){ cmd(logOn?'log stop':'log start'); }
+$('recBtn').onclick=toggleLog; $('recBtn2').onclick=toggleLog;
+$('parkBtn').onclick=()=>cmd(park?'park off':'park on');
+function hideSheet(){ $('logSheet').classList.remove('show'); }
+$('sheetSend').onclick=()=>lastLog&&getFile(lastLog,0,'prog2');
+$('sendLast').onclick=()=>lastLog&&getFile(lastLog,0,'prog');
+
+function onEvt(t){
+  if(t.startsWith('log_on:')){ setLog(true,0); toast('Logging to '+t.slice(7)); }
+  else if(t.startsWith('log_off:')){ lastLog=t.slice(8); $('sendLast').disabled=false;
+    $('logSheetTxt').textContent=lastLog+' · '+Math.floor(logSecs/60)+' min '+Math.floor(logSecs%60)+' s'; setLog(false,0); $('logSheet').classList.add('show'); }
+  else if(t.startsWith('list:')){
+    const rows=t.slice(5).split(';').filter(Boolean).map(x=>x.split(','))
+      .sort((a,b)=>{const p=n=>n.startsWith('log_')?0:n.startsWith('drive_')?1:2; return p(a[0])-p(b[0])||b[0].localeCompare(a[0])});
+    $('files').innerHTML=rows.map(([n,b])=>`<tr><td>${n}</td><td>${(b/1024).toFixed(0)} KB</td><td style="text-align:right"><button style="min-height:44px" onclick="getFile('${n}',${b},'prog')">Send</button></td></tr>`).join('')||'<tr><td colspan=3 class="sub">No logs yet</td></tr>';
+  }else if(t.startsWith('file_end:')){
+    if(file){ const blob=new Blob(file.parts,{type:'text/csv'}); $(file.bar).style.display='none'; saveBlob(blob,file.name); file=null; hideSheet(); }
+  }else if(t.startsWith('fill_row:')){ if(!fillCollect){ fillRows=[]; fillCollect=true; } fillRows.push(t.slice(9)); }
+  else if(t.startsWith('fills_end:')){ if(!fillCollect) fillRows=[]; fillCollect=false; renderFills(t.slice(10)); }
+  else if(t.startsWith('msg:')) toast(t.slice(4));
+  else if(t.startsWith('err:')) toast('Could not: '+t.slice(4));
+}
+function getFile(name,bytes,bar){ file={name,bytes,got:0,parts:[],bar}; $(bar).style.display='block'; $(bar).firstElementChild.style.width='3%'; cmd('get '+name); }
+function onChunk(dv){
+  if(!file) return; const b=new Uint8Array(dv.buffer.slice(dv.byteOffset,dv.byteOffset+dv.byteLength));
+  file.parts.push(b); file.got+=b.length;
+  $(file.bar).firstElementChild.style.width=(file.bytes?Math.min(100,100*file.got/file.bytes):Math.min(95,3+file.got/2000))+'%';
+}
+async function saveBlob(blob,name){
+  const f=new File([blob],name,{type:'text/csv'});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:name});return}catch(e){if(e.name==='AbortError')return}}
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+
+/* Hold-to-run windows: resend every 200 ms while held; the box stops 0.4 s after the last one. */
+document.querySelectorAll('.hold').forEach(b=>{
+  let t=null; const c=b.dataset.win;
+  const side=c.charAt(4), dir=c.endsWith('down')?-1:1;
+  const start=e=>{e.preventDefault(); if(t) return; b.classList.add('active'); carState.hold[side]=dir; cmd(c); t=setInterval(()=>cmd(c),200)};
+  const stop=()=>{if(!t) return; carState.hold[side]=0; clearInterval(t); t=null; b.classList.remove('active'); cmd(c.replace(/(up|down)$/,'stop'))};
+  b.addEventListener('pointerdown',start); ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,stop));
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&cCmd) cmd('allstop')});
+/* Phone location -> box, about once a second while the page is open, so drive logs get a route map
+   (only when the box has no GPS board; the box ignores it otherwise). Speed timing stays on the PCM / box GPS. */
+let lastLocSent=0;
+if(navigator.geolocation) navigator.geolocation.watchPosition(p=>{
+  const now=Date.now(); if(!cCmd||now-lastLocSent<1000) return; lastLocSent=now;
+  cmd('loc '+p.coords.latitude.toFixed(6)+' '+p.coords.longitude.toFixed(6));
+},()=>{},{enableHighAccuracy:true,maximumAge:1000});
+/* Keep the screen awake while driving */
+async function wake(){ try{ if('wakeLock' in navigator) await navigator.wakeLock.request('screen'); }catch(e){} }
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) wake(); }); wake();
+</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+/* 3D car view on the Car tab. Shows what the box knows: engine running (body idles with a light shake,
+   rocks once at start-up), parking lights, how far each window is down, and body lean from the G meter.
+   The car is a stand-in model built here (1996 coupe proportions, inches) until the owner's photo scan
+   (car.glb) replaces the body. Window positions come from the box ("wl"/"wr", 0-100 % down); without
+   them the page estimates from how long the window buttons were held (WIN_TRAVEL_S end to end). */
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+
+const WIN_TRAVEL_S = 3.5;                 // full up-to-down time of an SN95 window motor (estimate)
+const S = window.carState;                // written by the main script from the box frames
+const $ = id => document.getElementById(id);
+const cv = $('c3'), wrap = $('c3wrap');
+const renderer = new THREE.WebGLRenderer({canvas: cv, antialias: true, alpha: true});
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.localClippingEnabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const cam = new THREE.PerspectiveCamera(30, 2, 1, 5000);
+cam.position.set(260, 120, 330);
+const ctl = new OrbitControls(cam, cv);
+ctl.target.set(0, 22, 0); ctl.enablePan = false; ctl.enableZoom = false; ctl.enableDamping = true;
+ctl.minPolarAngle = 0.35; ctl.maxPolarAngle = 1.45; ctl.autoRotate = true; ctl.autoRotateSpeed = 0.6;
+let idleAt = 0; ctl.addEventListener('start', () => { ctl.autoRotate = false; idleAt = 0; });
+ctl.addEventListener('end', () => { idleAt = performance.now() + 10000; });
+scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x202020, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(120, 260, 160); scene.add(sun);
+
+/* ---------- materials ---------- */
+let paintHex = localStorage.getItem('carPaint') || '#8a9099';
+const paint = new THREE.MeshPhysicalMaterial({color: paintHex, metalness: 0.5, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08});
+const dark = new THREE.MeshStandardMaterial({color: 0x0a0b0d, roughness: 0.15, metalness: 0.6});         // fixed glass, openings
+const trim = new THREE.MeshStandardMaterial({color: 0x111214, roughness: 0.7});
+const seatM = new THREE.MeshStandardMaterial({color: 0x6a5f55, roughness: 0.9});
+const rubber = new THREE.MeshStandardMaterial({color: 0x161616, roughness: 0.95});
+const rimM = new THREE.MeshStandardMaterial({color: 0xc9ccd2, metalness: 1, roughness: 0.25});
+const beltY = 37;                                                   // window sill height, inches
+const sill = new THREE.Plane(new THREE.Vector3(0, 1, 0), -beltY), sillW = sill.clone();
+const glassM = new THREE.MeshPhysicalMaterial({color: 0x4a6a8a, metalness: 0.6, roughness: 0.05, transparent: true, opacity: 0.9,
+  side: THREE.DoubleSide, clippingPlanes: [sillW]});
+const lamp = (c, e) => new THREE.MeshStandardMaterial({color: c, emissive: e, emissiveIntensity: 0, roughness: 0.2, metalness: 0.3});
+const headM = lamp(0xd7dde4, 0xfff4dc), parkM = lamp(0xd99a2b, 0xffa020), tailM = lamp(0x5a0a0a, 0xff1a10);
+
+/* ---------- stand-in body (x = forward, y = up, z = passenger side; front axle 34 in behind the bumper) ---------- */
+const L = 182, WB = 101.3, FA = 34, RA = FA + WB, TR = 12.9, X = x => L / 2 - x;   // X(): inches from front bumper -> scene x
+const car = new THREE.Group(), body = new THREE.Group(); car.add(body); scene.add(car);
+function arc(pts, cx, r, y0, from, to) {                         // wheel arch along the rocker line, front to back
+  const dy = y0 - TR, a0 = Math.atan2(dy, from - cx), a1 = Math.atan2(dy, to - cx);
+  for (let i = 1; i < 12; i++) { const a = a0 + (a1 - a0 - (a1 > a0 ? 2 * Math.PI : 0)) * i / 12;   /* over the top of the wheel */ pts.push([cx + r * Math.cos(a), TR + r * Math.sin(a)]); }
+}
+function prism(pts, width, bevel, mats, holes) {
+  const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(X(x), y)));
+  (holes || []).forEach(h => sh.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(X(x), y)))));
+  const g = new THREE.ExtrudeGeometry(sh, {depth: width - 2 * bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 8});
+  g.translate(0, 0, -(width - 2 * bevel) / 2);
+  return new THREE.Mesh(g, mats);
+}
+{ // lower body: bumper, hood, doors, decklid, arches
+  const r = 14.2, y0 = 7, half = Math.sqrt(r * r - (y0 - TR) ** 2), p = [];
+  p.push([180, 12], [182, 24], [181, 34], [176, 37], [150, 36.2], [100, 35.4], [66, 33.4], [30, 30.2], [6, 27.4], [1.5, 23.5], [0, 17], [2, 10], [6, 7.5],
+    [FA - half, y0]);
+  arc(p, FA, r, y0, FA - half, FA + half);
+  p.push([FA + half, y0], [RA - half, y0]);
+  arc(p, RA, r, y0, RA - half, RA + half);
+  p.push([RA + half, y0], [176, 8.5]);
+  body.add(prism(p, 72, 2.4, paint));
+}
+const winHole = [[77, 37.6], [96.5, 48.2], [126, 48.6], [143, 38.6]];
+{ // greenhouse: pillars + roof; the walls group (windshield, backlight, window openings) is dark glass
+  const gh = prism([[63, 34], [95, 51], [129, 51.6], [160, 36], [160, 34]], 60, 3, [paint, dark], [winHole]);
+  body.add(gh);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(31, 1.2, 52), paint); roof.position.set(X(112), 54.4, 0); roof.rotation.z = 0.02; body.add(roof);
+}
+// side glass: one pane per door, slides down behind the sill (clipped at the sill line)
+const panes = [-1, 1].map(side => {
+  const sh = new THREE.Shape(winHole.map(([x, y]) => new THREE.Vector2(X(x), y)));
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), glassM); m.position.z = side * 26.6; body.add(m); return m;
+});
+// interior you can see with the windows down
+[-15, 15].forEach(z => {
+  const cush = new THREE.Mesh(new THREE.BoxGeometry(18, 5, 19), seatM); cush.position.set(X(116), 27, z); body.add(cush);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(5, 22, 19), seatM); back.position.set(X(127), 39, z); back.rotation.z = 0.22; body.add(back);
+});
+const sw = new THREE.Mesh(new THREE.TorusGeometry(7, 0.9, 8, 24), trim); sw.position.set(X(98), 39, -15); sw.rotation.y = Math.PI / 2; sw.rotation.x = 0.4; body.add(sw);
+// lamps: headlights, amber parking lamps in the bumper corners, three-bar style tail panels
+const lampBox = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); body.add(b); return b; };
+[-1, 1].forEach(s => {
+  lampBox(2.6, 3.6, 12, headM, 91.0, 25.2, s * 25);               // body skin is 2.4 in outside the profile (bevel)
+  lampBox(1.4, 1.8, 6, parkM, 93.0, 16, s * 30);
+  lampBox(1.2, 5, 15, tailM, -92.7, 30.5, s * 23);
+});
+// glows (cheap additive sprites instead of bloom, so phones stay smooth)
+const gTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const glows = [];
+const glow = (color, size, x, y, z, kind) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({map: gTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0}));
+  s.scale.set(size, size, 1); s.position.set(x, y, z); s.userData.kind = kind; body.add(s); glows.push(s); };
+[-1, 1].forEach(s => { glow(0xffa020, 16, 94.5, 16, s * 30, 'park'); glow(0xff2010, 22, -94, 30.5, s * 23, 'park'); });
+// wheels (FR500-style five spokes), not part of the shaking body
+const wheel = (x, z, w) => {
+  const g = new THREE.Group(); g.position.set(X(x), TR, z); car.add(g);
+  const tire = new THREE.Mesh(new THREE.CylinderGeometry(TR, TR, w, 32, 1, true), rubber); tire.rotation.x = Math.PI / 2; g.add(tire);
+  const side = new THREE.Mesh(new THREE.RingGeometry(8.6, TR, 32), rubber); side.position.z = Math.sign(z) * w / 2; if (z < 0) side.rotation.y = Math.PI; g.add(side);
+  const face = new THREE.Group(); face.position.z = Math.sign(z) * (w / 2 - 1.2); g.add(face);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 1.4, 16), rimM); hub.rotation.x = Math.PI / 2; face.add(hub);
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(8.4, 0.5, 8, 32), rimM); face.add(lip);
+  for (let i = 0; i < 5; i++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(1.8, 7, 0.9), rimM); const a = i * 2 * Math.PI / 5;
+    sp.position.set(Math.sin(a) * 5, Math.cos(a) * 5, 0); sp.rotation.z = -a; face.add(sp); }
+  const barrel = new THREE.Mesh(new THREE.CircleGeometry(8.4, 32), dark); barrel.position.z = -Math.sign(z) * 0.5; if (z < 0) barrel.rotation.y = Math.PI; face.add(barrel);
+};
+wheel(FA, -30.2, 10.2); wheel(FA, 30.2, 10.2); wheel(RA, -30.2, 11.5); wheel(RA, 30.2, 11.5);
+// ground shadow
+{ const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 32, 4, 64, 32, 62); g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 64);
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(250, 115), new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false}));
+  sh.rotation.x = -Math.PI / 2; sh.position.y = 0.05; car.add(sh); }
+
+/* ---------- live state ---------- */
+const est = (() => { try { return JSON.parse(localStorage.getItem('winPos')) || {L: 0, R: 0}; } catch (e) { return {L: 0, R: 0}; } })();
+let lastT = performance.now(), wasRunning = false, startKick = 0, roll = 0, pitch = 0, saveAt = 0;
+const shown = {L: 0, R: 0};
+function setText(id, txt, cls) { const e = $(id); if (e.textContent !== txt) e.textContent = txt; e.className = cls || ''; }
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+  // windows: box value if it sends one, else the page's own estimate from the hold buttons
+  for (const k of ['L', 'R']) {
+    const dir = S.hold[k];
+    if (dir) { est[k] = Math.min(1, Math.max(0, est[k] - dir * dt / WIN_TRAVEL_S)); saveAt = now + 500; }
+    const boxv = k === 'L' ? S.wl : S.wr;
+    if (boxv != null) est[k] = boxv / 100;
+    shown[k] += (est[k] - shown[k]) * Math.min(1, dt * 10);
+  }
+  if (saveAt && now > saveAt) { saveAt = 0; try { localStorage.setItem('winPos', JSON.stringify(est)); } catch (e) {} }
+  panes[0].position.y = -shown.L * 12.5; panes[1].position.y = -shown.R * 12.5;
+  // engine: light idle shake that fades with rpm, one rock when it fires up
+  const rpm = S.rpm || 0, running = rpm > 350;
+  if (running && !wasRunning) startKick = 1;
+  wasRunning = running; startKick *= Math.exp(-dt * 2.2);
+  const t = now / 1000, amp = running ? 0.0045 * Math.max(0.25, 1 - (rpm - 700) / 3500) : 0;
+  const shakeR = amp * (Math.sin(t * 71) + 0.5 * Math.sin(t * 113 + 1)) + startKick * 0.022 * Math.sin(t * 16);
+  // lean from the G meter: rolls toward the outside of a turn, squats under power, dives under braking
+  roll += ((-(S.gx || 0) * 0.045) - roll) * Math.min(1, dt * 6);
+  pitch += (((S.gy || 0) * 0.03) - pitch) * Math.min(1, dt * 6);
+  body.rotation.set(roll + shakeR, 0, pitch + amp * 0.4 * Math.sin(t * 89));
+  body.position.y = running ? amp * 18 * Math.sin(t * 97) : 0;
+  // lamps
+  const lit = S.park ? 1 : 0;
+  parkM.emissiveIntensity += (lit * 2.2 - parkM.emissiveIntensity) * Math.min(1, dt * 8);
+  tailM.emissiveIntensity = parkM.emissiveIntensity * 0.9;
+  headM.emissiveIntensity = S.head ? 2 : 0;
+  glows.forEach(g => g.material.opacity = parkM.emissiveIntensity / 2.2 * 0.9);
+  // clip the side glass at the sill even while the body leans
+  body.updateMatrixWorld(); sillW.copy(sill).applyMatrix4(body.matrixWorld);
+  if (idleAt && now > idleAt) { ctl.autoRotate = true; idleAt = 0; }
+  ctl.update();
+  // status lines under the car
+  setText('c3eng', running ? 'Engine running, ' + Math.round(rpm).toLocaleString('en-US') + ' rpm' : 'Engine off', running ? 'on' : '');
+  setText('c3lt', S.head ? 'Headlights on' : lit ? 'Parking lights on' : 'Lights off', lit || S.head ? 'amb' : '');
+  const wtxt = (n, v) => v < 0.03 ? n + ' window up' : v > 0.97 ? n + ' window down' : n + ' window ' + Math.round(v * 100) + '% down';
+  setText('c3wl', wtxt('Driver', est.L), est.L > 0.03 ? 'on' : ''); setText('c3wr', wtxt('Passenger', est.R), est.R > 0.03 ? 'on' : '');
+  renderer.render(scene, cam);
+}
+function size() { const w = wrap.clientWidth, h = wrap.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h;
+  cam.position.setLength(w / h < 1.3 ? 380 : 300); cam.updateProjectionMatrix(); }
+const ro = new ResizeObserver(size); ro.observe(wrap);
+// draw only while the Car tab is on screen
+renderer.setAnimationLoop(now => { if (wrap.offsetParent && !document.hidden) frame(now); else lastT = now; });
+$('c3msg').remove();
+$('c3src').textContent = '· stand-in until your photo scan';
+$('c3color').value = paintHex;
+$('c3color').addEventListener('input', e => { paintHex = e.target.value; paint.color.set(paintHex); try { localStorage.setItem('carPaint', paintHex); } catch (err) {} });
+</script>
+
+</body>
+</html>
