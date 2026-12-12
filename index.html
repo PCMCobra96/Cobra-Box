@@ -483,11 +483,31 @@ async function link(){
   const srv=await dev.gatt.connect(), s=await srv.getPrimaryService(SVC);
   cCmd=await s.getCharacteristic(U(2));
   const live=await s.getCharacteristic(U(1)), evt=await s.getCharacteristic(U(3)), fch=await s.getCharacteristic(U(4));
-  live.addEventListener('characteristicvaluechanged',e=>onLivePiece(new TextDecoder().decode(e.target.value)));
+  liveSt.n=0; liveSt.bad=0; liveSt.err=''; liveSt.ch=live;
+  live.addEventListener('characteristicvaluechanged',e=>onLiveRaw(e.target.value));
   evt.addEventListener('characteristicvaluechanged',e=>onEvt(new TextDecoder().decode(e.target.value)));
   fch.addEventListener('characteristicvaluechanged',e=>onChunk(e.target.value));
   await live.startNotifications(); await evt.startNotifications(); await fch.startNotifications();
   document.body.classList.add('on'); $('connTxt').textContent='Connected';
+  // If no live data shows up within 3 s, say so and fall back to reading the value directly.
+  clearTimeout(liveSt.t); liveSt.t=setTimeout(liveCheck,3000);
+}
+const liveSt={n:0,bad:0,err:'',ch:null,t:0,poll:0};
+function onLiveRaw(v){
+  try{ const u=v instanceof DataView?new Uint8Array(v.buffer,v.byteOffset,v.byteLength):new Uint8Array(v);
+       liveSt.n++; onLivePiece(new TextDecoder().decode(u)); }
+  catch(e){ liveSt.bad++; liveSt.err=errTxt(e); }
+}
+function liveCheck(){
+  if(!cCmd) return;
+  if(liveSt.n===0 && !liveSt.poll){
+    toast('No live data yet, reading it directly');
+    liveSt.poll=setInterval(async()=>{ if(!cCmd||!liveSt.ch){clearInterval(liveSt.poll);liveSt.poll=0;return}
+      try{ onLiveRaw(await liveSt.ch.readValue()); }catch(e){ liveSt.bad++; liveSt.err=errTxt(e); } },250);
+    liveSt.t=setTimeout(liveCheck,4000); return;
+  }
+  if(liveSt.bad) toast('Data: '+liveSt.n+' ok, '+liveSt.bad+' bad: '+liveSt.err);
+  else if(liveSt.n===0) toast('Still no live data from the box');
 }
 async function onDrop(){
   document.body.classList.remove('on'); $('connTxt').textContent='Reconnecting'; cCmd=null;
@@ -508,7 +528,7 @@ function onLivePiece(t){ if(t[0]==='{') liveBuf=t; else if(liveBuf) liveBuf+=t; 
   if(liveBuf.endsWith('}')){ const s=liveBuf; liveBuf=''; onLive(s); } else if(liveBuf.length>2000) liveBuf=''; }
 function onLive(txt){
   let d; try{d=JSON.parse(txt)}catch{return}
-  clFeed(d);
+  try{clFeed(d)}catch(e){}
   if(d.f==='A'){
     lastMph=d.mph; lastA=d; carState.rpm=d.rpm||0; slGear=d.g||0; slFeed(d.rpm);
     $('mph').textContent=fmt(d.mph); $('rpm').textContent=d.rpm==null?'--':Number(d.rpm).toLocaleString('en-US',{maximumFractionDigits:0});
