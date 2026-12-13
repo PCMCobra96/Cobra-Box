@@ -150,6 +150,9 @@ void handle(String cmd) {
     else evt("err:interval 250-20000 mi");
     return;
   }
+  if (cmd.startsWith("oil div ")) { float d = cmd.substring(8).toFloat(); if (d >= 1 && d <= 4) { settings.oil_div = d; settings_save(); evt("msg:Oil input divider set to " + String(d, 1)); } return; }
+  // "obd safe on|off": slow, plain polling (the way it ran before the fast link), for when the fast link won't talk.
+  if (cmd.startsWith("obd safe ")) { settings.obd_safe = cmd.endsWith("on"); settings_save(); evt(String("msg:OBD safe mode ") + (settings.obd_safe ? "on" : "off") + ", restarting the box"); delay(300); ESP.restart(); return; }
   if (cmd == "alert test") { live.alert_test_until = millis() + 8000; evt("ok:alert test"); return; }
   // "fuel now <0-1>": what the dash gauge reads now. Sets the tank level, and two readings at least a
   // quarter tank apart teach the box the sender's empty and full voltages (no need to run the tank dry).
@@ -280,7 +283,7 @@ void send_frame(int frame) {
         ",\"obd\":" + String(live.obd_ok_ms && millis() - live.obd_ok_ms < 2000 ? 1 : 0) +
         // oh: PCM readings per second, om: 0 polling / 1 streaming, qh: QuarterHorse 0 none / 1 connected / 2 logging, qn: samples in its log
         ",\"oh\":" + String(live.obd_hz) + ",\"om\":" + String(obd_mode()) + ",\"qh\":" + String(qh_logging() ? 2 : (live.qh_ms && millis() - live.qh_ms < 2000) ? 1 : 0) +
-        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + "}";
+        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + ",\"od\":" + String(settings.oil_div, 1) + ",\"os\":" + String(settings.obd_safe ? 1 : 0) + "}";
   } else {
     s = "{\"f\":\"B\",\"mpg\":" + n(live.mpg_inst, 1) + ",\"trip\":" + n(live.mpg_trip, 1) + ",\"mi\":" + n(live.trip_miles, 1) +
         ",\"gal\":" + n(live.fuel_gal, 1) + ",\"fv\":" + n(live.fuel_v, 2) + ",\"vb\":" + n(live.vbat, 1) +

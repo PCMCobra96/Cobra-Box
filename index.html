@@ -242,7 +242,7 @@ body:not(.relays) .relayui{display:none!important}
       <div class="card tile" onclick="show('fuel')"><div class="lbl">MPG</div><div class="v num" id="mpg">--</div><div class="sub">trip <b id="trip">--</b> · <b id="tcost">$--</b></div></div>
       <div class="card tile" onclick="show('fuel')"><div class="lbl">Fuel</div><div class="v num"><span id="gal">--</span><small>gal</small></div><div class="sub"><b id="range">--</b> mi left</div></div>
       <div class="card tile"><div class="lbl">Oil</div><div class="v num"><span id="oil">--</span><small>psi</small></div><div class="sub" id="fpSub">fuel <b id="fp">--</b> psi</div></div>
-      <div class="card tile"><div class="lbl">Air / fuel</div><div class="v num" id="afr">--</div><div class="sub" id="afrSrc"></div></div>
+      <div class="card tile"><div class="lbl">Lambda</div><div class="v num" id="afr">--</div><div class="sub" id="afrSrc"></div></div>
       <div class="card tile"><div class="lbl">Battery</div><div class="v num"><span id="vbD">--</span><small>V</small></div><div class="sub" id="vbSub">--</div></div>
       <div class="card tile" id="knockTile" style="display:none"><div class="lbl">Knock</div><div class="v num" id="knockV">0</div><div class="sub" id="knockSub">counts this drive</div></div>
       <div class="card tile imrc" id="imrcTile"><div class="lbl">IMRC plates</div>
@@ -415,6 +415,11 @@ body:not(.relays) .relayui{display:none!important}
   <div class="card"><div class="lbl">Wideband transfer</div>
     <div class="irow"><input id="wbs" placeholder="slope 0.1621"><input id="wbo" placeholder="offset 0.499"></div>
     <div class="irow"><button onclick="cmd('wb '+val('wbs')+' '+val('wbo'))">Save</button></div></div>
+  <div class="card"><div class="lbl">PCM link and oil input</div>
+    <p class="sub" style="margin:4px 0 8px">If the pill says PCM 0/s with the key on, turn on safe mode: the box restarts and talks to the PCM the slow, plain way. Its OBD messages show in the ⚠ list.</p>
+    <div class="irow"><button class="toggle" id="osOn" onclick="cmd('obd safe on')">Safe mode on</button><button class="toggle" id="osOff" onclick="cmd('obd safe off')">Fast mode</button></div>
+    <p class="sub" style="margin:8px 0 8px">Oil sender input: pick how it's wired on Board 2.</p>
+    <div class="irow"><button class="toggle" id="od1" onclick="cmd('oil div 1')">Straight to the ADC</button><button class="toggle" id="od2" onclick="cmd('oil div 2')">100k / 100k divider</button></div></div>
   <div class="card"><div class="lbl">Sensors in the box</div>
     <div class="kv"><span>GPS</span><span id="sGps">--</span><span>Clutch switch</span><span id="sClu">--</span><span>G sensor</span><span id="sImu">--</span></div>
     <p class="sub" style="margin:8px 0 0">The clutch switch sets itself up after about 5 seconds of steady cruising in 3rd, 4th or 5th. Press the pedal here to check it reads "pressed".</p></div>
@@ -484,6 +489,10 @@ let dev, cCmd, writing=Promise.resolve(), file=null, lastLog=null, logOn=false, 
 window.carState={rpm:0,park:0,head:0,wl:null,wr:null,gx:0,gy:0,hold:{L:0,R:0}};   // read by the 3D car view
 let lastShiftN=null, lastDsN=null, lastRunKey='', lastShiftAt=0, tripMpg=null, park=false;
 const $=id=>document.getElementById(id), val=id=>$(id).value.trim();
+// Storage can throw in Bluefy (private mode, full): never let that stop a button.
+const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+// Air/fuel shown as lambda like the AEM gauge (1.00 = stoich, 14.7 AFR on gasoline).
+const lam=a=>a==null?null:a/14.7;
 const fmt=(v,d=0)=>v==null?'--':Number(v).toFixed(d);
 const sec=v=>v==null?'--':Number(v).toFixed(2)+' s';
 const errTxt=e=>(e&&(e.message||e.name))||String(e||'unknown error');
@@ -515,7 +524,7 @@ function show(tab){
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('sel',x.dataset.tab===tab));
   if(tab==='logs'&&cCmd) cmd('list');
   if(tab==='perf'||tab==='drive') setTimeout(gDraw,0);
-  if(tab==='fuel'){ const lp=localStorage.getItem('lastPrice'); if(lp&&!$('fillprice').value) $('fillprice').value=lp; if(cCmd) cmd('fills'); }
+  if(tab==='fuel'){ const lp=LS.get('lastPrice'); if(lp&&!$('fillprice').value) $('fillprice').value=lp; if(cCmd) cmd('fills'); }
   scrollTo(0,0);
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
@@ -540,7 +549,7 @@ $('connect').onclick=async()=>{
     while(linking) await sleep(100);
     if(dev&&dev!==d){ try{dev.gatt.disconnect()}catch(_){} dev.removeEventListener('gattserverdisconnected',onDrop); dev=null; }
     setDev(d);
-    localStorage.setItem('boxKnown','1');
+    LS.set('boxKnown','1');
     wantLink=true; await keepLinked(true);
   }catch(e){ if(!cCmd){ $('connTxt').textContent='Connect'; err('Not connected: '+errTxt(e)); } }
 };
@@ -582,7 +591,7 @@ async function autoLink(){
   try{
     if(!dev&&navigator.bluetooth.getDevices){ const ds=await navigator.bluetooth.getDevices(); const d=ds.find(d=>d.name==='Cobra Box'); if(d) setDev(d); }
     if(dev){ wantLink=true; await keepLinked(false); }
-    else if(localStorage.getItem('boxKnown')) $('connTxt').textContent='Tap to connect';
+    else if(LS.get('boxKnown')) $('connTxt').textContent='Tap to connect';
   }catch(e){ $('connTxt').textContent='Connect'; }
 }
 autoLink();
@@ -625,7 +634,11 @@ function onLivePiece(t){ if(t[0]==='{') liveBuf=t; else if(liveBuf) liveBuf+=t; 
   if(liveBuf.endsWith('}')){ const s=liveBuf; liveBuf=''; onLive(s); } else if(liveBuf.length>2000) liveBuf=''; }
 function onLive(txt){
   let d; try{d=JSON.parse(txt)}catch{return}
+  // Oil: the box's oil input has no voltage divider fitted, but box firmware before "od" assumed one and
+  // doubled the volts (30 psi read as ~70). Undo that here until the box reports its own setting.
+  if(d.f==='A'&&d.oil!=null&&d.od==null) d.oil=Math.max(0,d.oil/2-6.25);
   try{clFeed(d)}catch(e){}
+  if(d.f==='A'&&d.od!=null){ $('od1').classList.toggle('lit',d.od<1.5); $('od2').classList.toggle('lit',d.od>=1.5); $('osOn').classList.toggle('lit',d.os===1); $('osOff').classList.toggle('lit',d.os===0); }
   if(d.f==='A'){
     // The box has no clock: send the time once per connection (firmware that reports "oh" understands it),
     // so QuarterHorse logs get the same names as the laptop's.
@@ -640,7 +653,7 @@ function onLive(txt){
     if(eg&&gg&&eg!==gg) ad.textContent=(eg>gg?'▲ ':'▼ ')+eg+' for MPG';
     const p=Math.min(1,Math.max(0,((d.rpm||0)-3000)/(RPM_SHIFT-3000)));
     const b=$('bar'); b.style.width=(p*100)+'%'; b.style.background=p>.92?'var(--red)':p>.7?'var(--amber)':'var(--green)';
-    $('afr').textContent=fmt(d.afr,1); $('oil').textContent=fmt(d.oil); $('fp').textContent=fmt(d.fp); $('fpSub').style.display=d.fp==null?'none':'';
+    $('afr').textContent=fmt(lam(d.afr),2); $('oil').textContent=fmt(d.oil); $('fp').textContent=fmt(d.fp); $('fpSub').style.display=d.fp==null?'none':'';
     $('afrSrc').textContent=d.afr==null?'':['box tap','from the PCM','from the QuarterHorse'][d.as||0]||'';
     $('spk').textContent=fmt(d.spk,1); $('ect').textContent=fmt(d.ect); $('iat').textContent=fmt(d.iat);
     if(runOpen&&lastC&&lastC.rs===1) $('rSub').textContent=d.rpm?`Launch RPM ${fmt(d.rpm)}`:'';
@@ -672,7 +685,7 @@ function onLive(txt){
     onAlerts(d.al||0); onImrc(d);
     $('c-slot').textContent='Slot '+d.slot; $('c-slot').classList.toggle('show',!!d.slot);   // only once an F3 slot is set
     if(d.pn){ $('pn').textContent='#'+d.pn+' · '+fmt(d.ps,1)+' s';
-      $('pr').textContent=fmt(d.r0)+' to '+fmt(d.r1); $('pa').textContent=fmt(d.a0,1)+' to '+fmt(d.a1,1);
+      $('pr').textContent=fmt(d.r0)+' to '+fmt(d.r1); $('pa').textContent=fmt(lam(d.a0),2)+' to '+fmt(lam(d.a1),2);
       $('psp').textContent=fmt(d.s0,1)+'° to '+fmt(d.s1,1)+'°'; $('pi').textContent=fmt(d.ih)+' °F'; $('po').textContent=fmt(d.ol)+' psi'; $('pf').textContent=d.f0==null?'--':fmt(d.f0)+' to '+fmt(d.f1)+' psi'; }
   }else if(d.f==='F'){ onShiftReport(d);
   }else if(d.f==='E'){
@@ -729,7 +742,7 @@ function onAlerts(al){
   const red=Object.keys(RED).map(Number).filter(b=>al&b&&!(alAcked&b));
   const amb=Object.keys(AMBER).map(Number).filter(b=>al&b&&!(alHidden&b));
   if(red.length){ const [t,doit,k]=RED[red[0]]; $('wTitle').textContent=t; $('wDo').textContent=doit;
-    const v=lastA[k]; $('wVal').textContent=v==null?'':k==='afr'?fmt(v,1)+' AFR':k==='oil'||k==='fp'?fmt(v)+' psi':fmt(v)+'°F';
+    const v=lastA[k]; $('wVal').textContent=v==null?'':k==='afr'?fmt(lam(v),2)+' λ':k==='oil'||k==='fp'?fmt(v)+' psi':fmt(v)+'°F';
     $('warnOver').classList.add('show'); if(!beepT){ beep(); beepT=setInterval(beep,1000); } }
   else { $('warnOver').classList.remove('show'); clearInterval(beepT); beepT=null; }
   // Banner: acked red warnings stay listed in red; yellow ones in amber
@@ -753,8 +766,8 @@ function beep(){ if(!actx) return; const t=actx.currentTime;
 /* Shift light. RPM comes 10 times a second; between PCM readings it's extended along the current
    climb rate (at most 0.3 s ahead) so the bar moves smoothly at full throttle. */
 let slP=0, slEst=0;
-let slOn=localStorage.getItem('shiftLight')!=='off', slR={rpm:0,rate:0,t:0}, slTg=[6500,6500,6500,6500], slGear=0;
-function slToggle(){ slOn=!slOn; localStorage.setItem('shiftLight',slOn?'on':'off'); slBtnTxt(); }
+let slOn=LS.get('shiftLight')!=='off', slR={rpm:0,rate:0,t:0}, slTg=[6500,6500,6500,6500], slGear=0;
+function slToggle(){ slOn=!slOn; LS.set('shiftLight',slOn?'on':'off'); slBtnTxt(); }
 function slBtnTxt(){ $('slBtn').textContent=slOn?'On':'Off'; $('slBtn').classList.toggle('lit',slOn); }
 slBtnTxt();
 function slFeed(rpm){ if(rpm==null) return; const now=performance.now();
@@ -798,8 +811,8 @@ function oilDone(){ cmd('oil done'); }
   const up=()=>{ clearTimeout(h); h=null; t.classList.remove('hold'); };
   t.addEventListener('pointerdown',e=>{ e.preventDefault(); t.classList.add('hold'); h=setTimeout(()=>{ cmd('trip reset'); up(); },1000); });
   ['pointerup','pointerleave','pointercancel'].forEach(ev=>t.addEventListener(ev,up)); }
-let clOn=localStorage.getItem('cluster')!=='off', clHide=false, CL={mph:0,mphS:0,oil:null,ect:null,afr:null,gal:null,mpg:null,trip:null,vb:null,g:0,eg:0,al:0,ic:-1,ip:-1,rpmS:0,oilS:0,ectS:0,afrS:0,galS:0};
-function clToggle(){ clOn=!clOn; localStorage.setItem('cluster',clOn?'on':'off'); clBtnTxt(); clCheck(); }
+let clOn=LS.get('cluster')!=='off', clHide=false, CL={mph:0,mphS:0,oil:null,ect:null,afr:null,gal:null,mpg:null,trip:null,vb:null,g:0,eg:0,al:0,ic:-1,ip:-1,rpmS:0,oilS:0,ectS:0,afrS:0,galS:0};
+function clToggle(){ clOn=!clOn; LS.set('cluster',clOn?'on':'off'); clBtnTxt(); clCheck(); }
 function clBtnTxt(){ $('clBtn').textContent=clOn?'On':'Off'; $('clBtn').classList.toggle('lit',clOn); }
 clBtnTxt();
 function clDismiss(){ clHide=true; clCheck(); }
@@ -809,7 +822,7 @@ matchMedia('(orientation:landscape) and (max-height:520px)').addEventListener('c
 addEventListener('resize',()=>{ clCheck(); });
 document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>setTimeout(clCheck,0)));
 function clFeed(d){
-  if(d.f==='A'){ CL.mph=d.mph??CL.mph; CL.oil=d.oil; CL.ect=d.ect; CL.afr=d.afr; CL.g=d.g||0; CL.eg=d.eg||0; }
+  if(d.f==='A'){ CL.mph=d.mph??CL.mph; CL.oil=d.oil; CL.ect=d.ect; CL.afr=lam(d.afr); CL.g=d.g||0; CL.eg=d.eg||0; }
   else if(d.f==='B'){ CL.gal=d.gal; CL.mpg=d.mpg; CL.trip=d.trip; CL.tmi=d.mi; CL.vb=d.vb; }
   else if(d.f==='D'){ CL.al=d.al||0; if(d.ic!=null){ CL.ic=d.ic; CL.ip=d.ip; } }
 }
@@ -909,18 +922,18 @@ function clDraw(){
   let gr=c.createLinearGradient(0,0,0,clH*0.5); gr.addColorStop(0,'rgba(255,255,255,.07)'); gr.addColorStop(1,'rgba(255,255,255,0)');
   c.fillStyle=gr; c.beginPath(); c.ellipse(clW/2,clH*0.05,clW*0.55,clH*0.3,0,0,7); c.fill();
   const k=0.25; CL.rpmS+=k*(slEst-CL.rpmS); CL.mphS+=k*((CL.mph||0)-CL.mphS);
-  CL.oilS+=k*((CL.oil??0)-CL.oilS); CL.ectS+=k*((CL.ect??100)-CL.ectS); CL.afrS+=k*((CL.afr??14.7)-CL.afrS); CL.galS+=k*((CL.gal??0)-CL.galS);
+  CL.oilS+=k*((CL.oil??0)-CL.oilS); CL.ectS+=k*((CL.ect??100)-CL.ectS); CL.afrS+=k*((CL.afr??1)-CL.afrS); CL.galS+=k*((CL.gal??0)-CL.galS);
   // small gauges first (the big ones overlap them, like the real cluster)
   const sm=L.sr;
   for(const s of L.small){
     if(s.k==='ect') clSmall(c,s.x,s.y,sm,100,260,CL.ect==null?null:CL.ectS,'C','H','TEMP',null,230);
     if(s.k==='fuel') clSmall(c,s.x,s.y,sm,0,15.4,CL.gal==null?null:CL.galS,'E','F','FUEL',0,null);
-    if(s.k==='afr') clSmall(c,s.x,s.y,sm,10,18,CL.afr==null?null:CL.afrS,'10','18','AIR/FUEL',null,16);
+    if(s.k==='afr') clSmall(c,s.x,s.y,sm,0.7,1.2,CL.afr==null?null:CL.afrS,'.70','1.2','LAMBDA',null,1.09);
     if(s.k==='oil') clSmall(c,s.x,s.y,sm,0,80,CL.oil==null?null:CL.oilS,'L','H','OIL',0,null);
   }
   // the actual numbers under the side gauges
   c.fillStyle='#d8d8d8'; c.font=`600 ${Math.round(sm*0.34)}px ui-monospace,Menlo,monospace`; c.textAlign='center'; c.textBaseline='middle';
-  const rd={ect:CL.ect==null?'--':Math.round(CL.ect)+'°F',fuel:CL.gal==null?'--':CL.gal.toFixed(1)+' gal',afr:CL.afr==null?'--':CL.afr.toFixed(1),oil:CL.oil==null?'--':Math.round(CL.oil)+' psi'};
+  const rd={ect:CL.ect==null?'--':Math.round(CL.ect)+'°F',fuel:CL.gal==null?'--':CL.gal.toFixed(1)+' gal',afr:CL.afr==null?'--':CL.afr.toFixed(2),oil:CL.oil==null?'--':Math.round(CL.oil)+' psi'};
   for(const s of L.small) c.fillText(rd[s.k],s.x,s.y+sm*1.3);
   // speedo (left): 10-160 mph with a small km/h scale inside
   const sa=clBig(c,L.tx,L.cy,R,0,160,20,10,v=>v===0?'':v,CL.mphS,null);
@@ -1005,7 +1018,7 @@ let fillRows=[], fillCollect=false;
 function saveFill(){
   const g=parseFloat(val('fillgal')), p=parseFloat(val('fillprice'));
   if(!(g>0)){ toast('Type the gallons from the pump'); return; }
-  if(p>0) localStorage.setItem('lastPrice',p);
+  if(p>0) LS.set('lastPrice',p);
   cmd(`fill ${g} ${p>0?p:0} ${Math.floor(Date.now()/1000)}`).then(()=>setTimeout(()=>cmd('fills'),800));
   $('fillgal').value='';
 }
@@ -1079,21 +1092,22 @@ function glFrame(now){
     const v=Math.max(0,g.s), el=$(k);
     el.textContent=k==='rpm'?Number(Math.round(v/10)*10).toLocaleString('en-US',{maximumFractionDigits:0}):fmt(v); }
   requestAnimationFrame(glFrame);
+}
 /* '96 Cobra-style tach on the upright Drive screen (canvas), fed by the same glide values as the numbers */
-let svtOn=localStorage.getItem('svt')!=='off';
+let svtOn=LS.get('svt')!=='off';
 function svtApply(){ document.body.classList.toggle('svt',svtOn); $('svtBtn').textContent=svtOn?'SVT':'Modern'; $('svtBtn').classList.toggle('lit',svtOn); }
-let theme=localStorage.getItem('theme')||'auto';
+let theme=LS.get('theme')||'auto';
 const mqDark=matchMedia('(prefers-color-scheme: dark)');
 function themeApply(){ const light=theme==='light'||(theme==='auto'&&!mqDark.matches);
   document.body.classList.toggle('light',light); document.documentElement.classList.toggle('light',light);
   document.querySelectorAll('[data-theme]').forEach(b=>b.classList.toggle('lit',b.dataset.theme===theme)); }
-function setTheme(t){ theme=t; localStorage.setItem('theme',t); themeApply(); }
+function setTheme(t){ theme=t; LS.set('theme',t); themeApply(); }
 mqDark.addEventListener&&mqDark.addEventListener('change',themeApply); themeApply();
-let relOn=localStorage.getItem('relays')==='on';
+let relOn=LS.get('relays')==='on';
 function relApply(){ document.body.classList.toggle('relays',relOn); $('relBtn').textContent=relOn?'Installed':'Not installed'; $('relBtn').classList.toggle('lit',relOn); }
-function relToggle(){ relOn=!relOn; localStorage.setItem('relays',relOn?'on':'off'); relApply(); }
+function relToggle(){ relOn=!relOn; LS.set('relays',relOn?'on':'off'); relApply(); }
 relApply();
-function svtToggle(){ svtOn=!svtOn; localStorage.setItem('svt',svtOn?'on':'off'); svtApply(); }
+function svtToggle(){ svtOn=!svtOn; LS.set('svt',svtOn?'on':'off'); svtApply(); }
 svtApply();
 function svtDraw(){
   requestAnimationFrame(svtDraw);
@@ -1144,7 +1158,6 @@ function svtDraw(){
   const adv=$('adv'); if(adv.classList.contains('show')){ c.font=`italic 700 ${Math.round(R*0.085)}px -apple-system,system-ui,sans-serif`; c.fillStyle=adv.classList.contains('down')?'#ffb224':'#2fbf71'; c.fillText(adv.textContent,cx,cy+R*0.78); }
 }
 requestAnimationFrame(svtDraw);
- }
 requestAnimationFrame(glFrame);
 let lastMph=null, boxG=0, gOpen=false, gTrail=[], gMax={a:0,b:0,l:0}, gNow={x:null,y:null};
 function onG(d){
@@ -1196,7 +1209,7 @@ function gDraw(){
 }
 // Phone motion sensor fallback (same method as the box: Zero sets "down", forward learns from speed changes).
 const phoneG={on:false,raw:[0,0,0],up:null,fwd:null,sum:[0,0,0],n:0,flip:1,corr:0,pm:null,pt:0,dv:0,last:0,
-  load(){ try{const s=JSON.parse(localStorage.getItem('phoneG')||'null'); if(s){this.up=s.up;this.fwd=s.fwd;this.flip=s.flip||1;}}catch(e){} },
+  load(){ try{const s=JSON.parse(LS.get('phoneG')||'null'); if(s){this.up=s.up;this.fwd=s.fwd;this.flip=s.flip||1;}}catch(e){} },
   save(){ try{localStorage.setItem('phoneG',JSON.stringify({up:this.up,fwd:this.fwd,flip:this.flip}))}catch(e){} },
   async start(){
     if(this.on||!window.DeviceMotionEvent) return;
@@ -1269,6 +1282,7 @@ $('sheetSend').onclick=()=>lastLog&&getFile(lastLog,0,'prog2');
 $('sendLast').onclick=()=>lastLog&&getFile(lastLog,0,'prog');
 
 function onEvt(t){
+  if(t.startsWith('obd:')){ err(t.slice(4)); return; }   // the box's OBD link log, so problems can be read in the car
   if(t.startsWith('log_on:')){ setLog(true,0); toast('Logging to '+t.slice(7)); }
   else if(t.startsWith('log_off:')){ lastLog=t.slice(8); $('sendLast').disabled=false;
     $('logSheetTxt').textContent=lastLog+' · '+Math.floor(logSecs/60)+' min '+Math.floor(logSecs%60)+' s'; setLog(false,0); $('logSheet').classList.add('show'); }

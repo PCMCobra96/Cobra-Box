@@ -222,6 +222,8 @@ struct Settings {
   float mpg_avg = NAN;                           // long-run average from pump fill-ups
   int fill_count = 0;
   int tune_slot = 0;                             // F3 dial position, set from the phone
+  float oil_div = 1.0f;                          // oil input divider: 1 = wired straight to the ADC, 2 = 100k/100k
+  bool obd_safe = false;                         // true: 9600 baud polling only (no fast link, no streaming)
   uint32_t passkey = 196196;                     // Bluetooth pairing passkey: change before install
 };
 extern Settings settings;

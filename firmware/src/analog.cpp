@@ -80,7 +80,7 @@ void analog_loop() {
       break;
     }
     case ADC_CH_OIL: {
-      float v = raw * DIV_SIGNAL;
+      float v = raw * settings.oil_div;
       live.oil_psi = (v < 0.3f) ? NAN : max(0.0f, (v - 0.5f) * 25.0f);  // 0.5 V = 0 psi, 4.5 V = 100 psi
       break;
     }

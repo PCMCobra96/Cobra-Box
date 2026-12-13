@@ -103,6 +103,8 @@ void settings_load() {
   settings.gal_used_since_fill = prefs.getFloat("used", 0);
   settings.tire_revs_mile = prefs.getFloat("tire", DEFAULT_TIRE_REVS_PER_MILE);
   settings.passkey = prefs.getUInt("pass", settings.passkey);
+  settings.oil_div = prefs.getFloat("oildiv", 1.0f);
+  settings.obd_safe = prefs.getBool("obdsafe", false);
   settings.tune_slot = prefs.getInt("slot", 0);
   settings.miles_since_fill = prefs.getFloat("mfill", 0);
   settings.odo_mi = prefs.getDouble("odo", 0);
@@ -133,6 +135,8 @@ void settings_save() {
   prefs.putFloat("used", settings.gal_used_since_fill);
   prefs.putFloat("tire", live.tire_revs_mile);
   prefs.putUInt("pass", settings.passkey);
+  prefs.putFloat("oildiv", settings.oil_div);
+  prefs.putBool("obdsafe", settings.obd_safe);
   prefs.putInt("slot", settings.tune_slot);
   prefs.putFloat("mfill", settings.miles_since_fill);
   prefs.putDouble("odo", settings.odo_mi);

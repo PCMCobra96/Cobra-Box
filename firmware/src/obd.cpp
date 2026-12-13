@@ -79,11 +79,14 @@ void send(const String& s) {
   sent_ms = millis();
 }
 
+// OBD status lines go to the serial log and to the phone (its error list), so a failing link can be read in the car.
+void olog(const String& s) { Serial.println(s); ble_evt("obd:" + s); }
+
 void dbg(String r) {
   if (dbg_left <= 0) return;
   dbg_left--;
   r.replace("\r", "|");
-  Serial.println("OBD " + last_cmd + " -> " + (r.length() ? r : String("(nothing)")));
+  olog("OBD " + last_cmd + " -> " + (r.length() ? r : String("(nothing)")));
 }
 
 int hexb(const String& s, int i) { return strtol(s.substring(i, i + 2).c_str(), nullptr, 16); }
@@ -214,7 +217,7 @@ bool switch_baud() {
   obd.print("STBR 115200\r");
   String r; uint32_t t = millis();
   while (millis() - t < 300 && r.indexOf("OK") < 0 && r.indexOf('?') < 0) { if (obd.available()) r += (char)obd.read(); }
-  if (r.indexOf("OK") < 0) { Serial.println("OBD: adapter refused 115200 (" + r + "), staying at 9600"); return false; }
+  if (r.indexOf("OK") < 0) { olog("OBD: adapter refused 115200 (" + r + "), staying at 9600"); return false; }
   obd.flush(); obd.updateBaudRate(B);
   r = ""; t = millis();
   while (millis() - t < 200) {
@@ -223,10 +226,10 @@ bool switch_baud() {
   obd.print('\r');
   String r2; t = millis();
   while (millis() - t < 300 && r2.indexOf('>') < 0) { if (obd.available()) r2 += (char)obd.read(); }
-  if (r2.indexOf("OK") >= 0 || r2.indexOf('>') >= 0) { fast_baud = B; Serial.println("OBD: adapter at 115200 baud"); return true; }
+  if (r2.indexOf("OK") >= 0 || r2.indexOf('>') >= 0) { fast_baud = B; olog("OBD: adapter at 115200 baud"); return true; }
   obd.updateBaudRate(9600); delay(150); obd.print('\r'); delay(50);
   while (obd.available()) obd.read();
-  Serial.println("OBD: 115200 handshake failed, back to 9600");
+  olog("OBD: 115200 handshake failed, back to 9600");
   return false;
 }
 
@@ -271,7 +274,7 @@ void start_rapid() { build_rapid_cmds(); rapid_step = 0; send(rapid_cmds[0]); st
 
 void rapid_failed(const char* why) {
   rapid_fails++;
-  Serial.println(String("OBD: PCM streaming didn't start (") + why + "), polling instead");
+  olog(String("OBD: PCM streaming didn't start (") + why + "), polling instead");
   if (rapid_fails >= 2) rapid_off = true;
   mode = Mode::Poll;
   send("ATSH616AF1"); st = St::Waiting; pending_pid = 0;
@@ -305,7 +308,7 @@ void obd_loop() {
     }
     if (dtc_req) { obd.print('\r'); st = St::Stopping; st_ms = now; rx = ""; last_pkt_ms = stream_start_ms + 1; return; }
     if (now - last_pkt_ms > 1500) {       // stream stopped (key off, PCM reset): stop listening, set it up again
-      Serial.println("OBD: stream stopped, restarting");
+      olog("OBD: stream stopped, restarting");
       obd.print('\r'); st = St::Stopping; st_ms = now; rx = "";
     }
     return;
@@ -332,12 +335,12 @@ void obd_loop() {
       }
       break;
     case St::Baud:
-      if (!fast_baud) switch_baud();
+      if (!fast_baud && !settings.obd_safe) switch_baud();
       rx = ""; st = St::Idle; break;
     case St::Idle:
       if (dtc_req && dmr_step < 0) { start_dtc(); break; }
       // Streaming needs the fast serial link (about 3,000 characters a second).
-      if (fast_baud && !rapid_off && live.obd_ok_ms && mode == Mode::Poll && dmr_step < 0) { start_rapid(); break; }
+      if (fast_baud && !settings.obd_safe && !rapid_off && live.obd_ok_ms && mode == Mode::Poll && dmr_step < 0) { start_rapid(); break; }
       request_next(); break;
     case St::RapidSetup:
       if (prompt || now - sent_ms > 500) {
@@ -346,7 +349,7 @@ void obd_loop() {
         if (rapid_step > 0 && rapid_step < n_rapid - 1 && rx.indexOf("7F2C") < 0) { rapid_failed("define not confirmed"); break; }
         if (++rapid_step >= n_rapid) {
           send("ATMA"); rx = ""; st = St::Stream; mode = Mode::Stream; stream_start_ms = last_pkt_ms = now;
-          Serial.println("OBD: PCM streaming requested, listening");
+          olog("OBD: PCM streaming requested, listening");
           break;
         }
         send(rapid_cmds[rapid_step]);
@@ -389,7 +392,7 @@ void obd_loop() {
       break;
   }
   if (st != St::Init && st != St::Reset && !live.obd_ok_ms && init_done_ms && now - init_done_ms > 15000) {
-    Serial.println("OBD: no answer from the PCM for 15 s, setting the adapter up again");
+    olog("OBD: no answer from the PCM for 15 s, setting the adapter up again");
     st = St::Reset; dmr_step = -1; if (dbg_left < 12) dbg_left = 12;
   }
   if (st != St::Init && live.obd_ok_ms && now - live.obd_ok_ms > 10000) { live.obd_ok_ms = 0; st = St::Reset; dmr_step = -1; }
