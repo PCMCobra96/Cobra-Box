@@ -10,7 +10,11 @@
 /* Built to be read at arm's length on a dash mount: big numbers, few of them, high contrast,
    every button at least 56 px tall. Drive screen first; everything else one tap away. */
 :root{--bg:#0b0d10;--card:#15181d;--card2:#1c2027;--line:#262b33;--ink:#f4f6f8;--quiet:#8e97a5;
---red:#ff4d4f;--green:#2fbf71;--amber:#ffb224;--blue:#4c9bff;--r:18px}
+--red:#ff4d4f;--green:#2fbf71;--amber:#ffb224;--blue:#4c9bff;--r:18px;
+--acc:#4aa3e8;--nav:#0f1215;--glass:rgba(21,24,29,.72);--c1:#1b1d21;--c2:#111215;--edge:#6f747c}
+/* Light mode: Setup > Appearance (or the phone's own setting on Auto) */
+body.light{--bg:#eceff3;--card:#ffffff;--card2:#f1f3f6;--line:#d5dae1;--ink:#111418;--quiet:#5a6370;--acc:#1f6fb8;--nav:#ffffff;--glass:rgba(255,255,255,.8);--c1:#ffffff;--c2:#f3f5f8;--edge:#b8bec7}
+html.light{background:#eceff3}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{background:var(--bg)} body{background:transparent}
 body{margin:0;color:var(--ink);font:16px/1.3 -apple-system,system-ui,sans-serif;
@@ -33,6 +37,8 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 .conn i{width:10px;height:10px;border-radius:50%;background:var(--quiet)}
 body.on .conn i{background:var(--green)}
 .chips{display:flex;gap:6px;flex:1;overflow:hidden}
+/* chips get their own row under the status pill so nothing gets cut off */
+.top{flex-wrap:wrap} .top .chips{order:3;flex-basis:100%;flex-wrap:wrap;overflow:visible} .top .chips:not(:has(.show)){display:none} .conn{flex:1;min-width:0} #connTxt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chip{display:none;align-items:center;gap:4px;height:30px;padding:0 10px;border-radius:999px;font-size:13px;font-weight:700;background:var(--card2);color:var(--quiet);white-space:nowrap}
 .chip.show{display:flex} .chip.blue{background:var(--blue);color:#001} .chip.amber{background:var(--amber);color:#110} .chip.red{background:var(--red);color:#fff}
 .icon{min-height:44px;width:44px;padding:0;border-radius:50%;display:grid;place-items:center}
@@ -57,7 +63,7 @@ body.on .conn i{background:var(--green)}
 #sl{position:fixed;inset:0;pointer-events:none;z-index:-1}
 #sl i{position:absolute;top:0;bottom:0;width:0}
 #slL{left:0} #slR{right:0}
-body.slon .card{background:rgba(21,24,29,.72)}
+body.slon .card{background:var(--glass)}
 /* 0-60 screen: let the shift light show around the clock */
 #runOver{background:transparent}
 body.runopen>.top,body.runopen>section,body.runopen>nav,body.runopen>.music,body.runopen>#alert,body.runopen>.demo{visibility:hidden}
@@ -113,13 +119,14 @@ td,th{padding:9px 4px;border-bottom:1px solid var(--line);text-align:left} th{co
 /* Car */
 .big2 button{min-height:76px;font-size:18px}
 .hold{touch-action:none} .hold.active{background:var(--blue);border-color:var(--blue);color:#001}
-.toggle.lit{background:var(--amber);border-color:var(--amber);color:#110}
+.toggle.lit{background:var(--acc);border-color:var(--acc);color:#fff}
 
 /* Music bar and nav */
-.music{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 72px);display:flex;gap:6px;padding:5px;border-radius:999px;background:#1a1e24ee;border:1px solid var(--line);backdrop-filter:blur(10px)}
+/* music row docked on top of the tab bar (solid, nothing scrolls behind it) */
+.music{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 64px);display:flex;justify-content:center;gap:18px;padding:4px 0;background:var(--nav);border-top:1px solid var(--line);z-index:5}
 .music button{min-height:44px;width:52px;padding:0;border-radius:999px;background:none;border:0;display:grid;place-items:center;color:var(--ink)}
 .music button.mid{background:var(--card2)}
-nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:#0f1215;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);background:var(--nav);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav button{border:0;border-radius:0;background:none;color:var(--quiet);min-height:64px;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 nav button.sel{color:var(--ink)} nav button.sel svg{color:var(--red)}
 section{display:none} section.sel{display:block}
@@ -192,10 +199,11 @@ input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var
 /* '90s SVT look (Setup > Drive screen style): white-faced tach with a red needle, red italic labels, brushed cards */
 #svtCv{display:none;width:100%;height:250px}
 body.svt #tab-drive .hero .row{display:none} body.svt #svtCv{display:block} body.svt #tab-drive .hero{padding:6px 6px 4px}
-body.svt .card{background:linear-gradient(180deg,#1b1d21,#111215);border:1px solid #2b2e34;border-top:2px solid #6f747c;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
-body.svt .lbl{color:#e3262c;font-style:italic;font-weight:800;letter-spacing:.09em}
+body.svt .card{background:linear-gradient(180deg,var(--c1),var(--c2));border:1px solid var(--line);border-top:2px solid var(--edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+body.svt.slon .card{background:var(--glass)}
+body.svt .lbl{color:var(--acc);font-style:italic;font-weight:800;letter-spacing:.09em}
 body.svt .num,body.svt .v{font-style:italic}
-body.svt nav button.sel{color:#ff3b30}
+body.svt nav button.sel{color:var(--acc)} nav button.sel svg{color:var(--acc)!important}
 body:not(.relays) .relayui{display:none!important}
 </style>
 </head>
@@ -228,6 +236,7 @@ body:not(.relays) .relayui{display:none!important}
       <div class="card tile" onclick="show('fuel')"><div class="lbl">Fuel</div><div class="v num"><span id="gal">--</span><small>gal</small></div><div class="sub"><b id="range">--</b> mi left</div></div>
       <div class="card tile"><div class="lbl">Oil</div><div class="v num"><span id="oil">--</span><small>psi</small></div><div class="sub" id="fpSub">fuel <b id="fp">--</b> psi</div></div>
       <div class="card tile"><div class="lbl">Air / fuel</div><div class="v num" id="afr">--</div><div class="sub" id="afrSrc"></div></div>
+      <div class="card tile" id="knockTile" style="display:none"><div class="lbl">Knock</div><div class="v num" id="knockV">0</div><div class="sub" id="knockSub">counts this drive</div></div>
       <div class="card tile imrc" id="imrcTile"><div class="lbl">IMRC plates</div>
         <div class="irw"><span class="v" id="imrcState">--</span><span class="num" id="imrcV"></span></div>
         <div class="sub" id="imrcSub">Read from the PCM over OBD</div></div>
@@ -244,6 +253,7 @@ body:not(.relays) .relayui{display:none!important}
     <div class="actions">
       <button class="rec" id="recBtn"><i></i><span id="recTxt">Start log</span></button>
       <button class="go" onclick="openRun()">0-60 run</button>
+      <button class="mark" onclick="cmd('mark')" style="grid-column:1/-1">Mark this moment in the log</button>
     </div>
 </section>
 
@@ -328,8 +338,12 @@ body:not(.relays) .relayui{display:none!important}
   <div class="card car3d"><div class="lbl">Your car <span class="sub" id="c3src" style="text-transform:none;letter-spacing:0"></span></div>
     <div id="c3wrap"><canvas id="c3"></canvas><div id="c3msg" class="sub">Loading the 3D view…</div></div>
     <div class="c3st"><span id="c3eng">Engine off</span><span id="c3lt">Lights off</span><span id="c3wl" class="relayui">Driver window up</span><span id="c3wr" class="relayui">Passenger window up</span></div>
-    <label class="c3paint sub">Paint <input type="color" id="c3color" value="#8a9099"></label>
+    <label class="c3paint sub">Paint <input type="color" id="c3color" value="#a3141c"></label>
   </div>
+  <div class="card"><div class="lbl">Check engine codes</div>
+    <div id="dtcList" class="sub" style="margin:8px 0 10px">Tap Read with the key on.</div>
+    <div class="g2"><button onclick="cmd('dtc')">Read codes</button><button id="dtcClr" onclick="dtcClear()">Clear codes</button></div>
+    <p class="sub" style="margin:8px 0 0">Clearing works with the engine off and the key on. It turns the light off and resets the emissions readiness monitors, so read and note the codes first.</p></div>
   <div class="relayui g2 big2"><button onclick="cmd('lock')">Lock</button><button onclick="cmd('unlock')">Unlock</button></div>
   <div class="relayui g2 big2"><button onclick="cmd('trunk')">Trunk</button><button class="toggle" id="parkBtn">Parking lights</button></div>
   <div class="relayui card"><div class="lbl">Windows: hold to move</div>
@@ -366,6 +380,9 @@ body:not(.relays) .relayui{display:none!important}
   <div class="card"><div class="lbl">Body relay board</div>
     <div class="irow"><button class="toggle" id="relBtn" onclick="relToggle()">Not installed</button></div>
     <p class="sub" style="margin:8px 0 0">Shows the lock, trunk, parking light and window buttons on the Car tab. Leave it off unless the relay board is wired in.</p></div>
+  <div class="card"><div class="lbl">Appearance</div>
+    <div class="g3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px"><button class="toggle" data-theme="auto" onclick="setTheme('auto')">Auto</button><button class="toggle" data-theme="dark" onclick="setTheme('dark')">Dark</button><button class="toggle" data-theme="light" onclick="setTheme('light')">Light</button></div>
+    <p class="sub" style="margin:8px 0 0">Auto follows the phone's own light/dark setting. Dark is easiest on the eyes at night.</p></div>
   <div class="card"><div class="lbl">Drive screen style</div>
     <div class="irow"><button class="toggle" id="svtBtn" onclick="svtToggle()">SVT</button></div>
     <p class="sub" style="margin:8px 0 0">SVT: '96 Cobra-style white tach with a red needle and red italic labels. Tap for the plain modern look.</p></div>
@@ -589,6 +606,7 @@ function onLive(txt){
     if(!timeSent&&d.oh!=null){ timeSent=true; cmd('time '+Math.floor(Date.now()/1000)+' '+(-new Date().getTimezoneOffset())); }
     lastMph=d.mph; lastA=d; carState.rpm=d.rpm||0; slGear=d.g||0; slFeed(d.rpm);
     glFeed('rpm',d.rpm); glFeed('mph',d.mph);
+    onKnock(d);
     $('gear').textContent=d.g||'N';
     // Gear for best MPG: green "▲ 5" to shift up, amber "▼ 3" when lugging
     const ad=$('adv'), eg=d.eg||0, gg=d.g||0;
@@ -785,6 +803,7 @@ function clSize(){
   { const t=$('clTrip'); t.style.left=(sx+R*0.86)+'px'; t.style.top=(cy+R*0.86)+'px'; }
   [['clPrev',-sp],['clPlay',0],['clNext',sp]].forEach(([id,dx])=>{ const b=$(id); b.style.left=(bx+dx)+'px'; b.style.top=by+'px'; b.style.width=b.style.height=Math.round(barH*0.82)+'px'; });
 }
+var SONIC='#2f8fdc';   // Sonic Blue accent (needles, SVT logo)
 const CRED='#d0121c', ITAL='italic 700', NUMF='"Arial Narrow","Helvetica Neue",Arial,sans-serif';
 function clFace(c,x,y,r){
   // Silver face in a thin black rim, the way the gauges sit behind the lens.
@@ -807,7 +826,7 @@ function clCap(c,x,y,r){
 function clNeedle(c,x,y,r,a,len,capR){
   c.save(); c.translate(x,y); c.rotate(a);
   c.shadowColor='rgba(0,0,0,.3)'; c.shadowBlur=r*0.02; c.shadowOffsetX=r*0.01; c.shadowOffsetY=r*0.015;
-  c.fillStyle=CRED; c.beginPath(); c.moveTo(0,-r*0.03); c.lineTo(r*len,-r*0.006); c.lineTo(r*len,r*0.006); c.lineTo(0,r*0.03); c.closePath(); c.fill();
+  c.fillStyle=SONIC; c.beginPath(); c.moveTo(0,-r*0.03); c.lineTo(r*len,-r*0.006); c.lineTo(r*len,r*0.006); c.lineTo(0,r*0.03); c.closePath(); c.fill();
   c.restore(); clCap(c,x,y,r*(capR||0.17));
 }
 // Big gauge: 0 at about 7:30, top of scale at about 4:30.
@@ -827,11 +846,11 @@ function clLcd(c,x,y,w,h,txt){
   c.fillStyle='#ff8a3a'; c.shadowColor='rgba(255,120,40,.35)'; c.shadowBlur=3; c.textAlign='center'; c.textBaseline='middle';
   c.font=`500 ${Math.round(h*0.66)}px ui-monospace,Menlo,monospace`; c.fillText(txt,x,y+h*0.03); c.shadowBlur=0;
 }
-// SVT logo like the one on the tach: red italic letters with a thin dark outline.
+// SVT logo like the one on the tach: Sonic Blue italic letters with a thin dark outline.
 function clSvt(c,x,y,R){
   c.save(); c.font=`italic 900 ${Math.round(R*0.15)}px "Arial Black","Helvetica Neue",Arial,sans-serif`; c.textAlign='center'; c.textBaseline='middle';
-  c.lineWidth=R*0.012; c.strokeStyle='#3a0003'; c.strokeText('SVT',x,y);
-  const gr=c.createLinearGradient(0,y-R*0.07,0,y+R*0.07); gr.addColorStop(0,'#ff2a33'); gr.addColorStop(1,'#b5000b');
+  c.lineWidth=R*0.012; c.strokeStyle='#0b2f55'; c.strokeText('SVT',x,y);
+  const gr=c.createLinearGradient(0,y-R*0.07,0,y+R*0.07); gr.addColorStop(0,'#5fb2f0'); gr.addColorStop(1,'#1d6fb5');
   c.fillStyle=gr; c.fillText('SVT',x,y); c.restore();
 }
 // Small gauge: needle pivots at the centre and sweeps the top ~110 degrees, red marks at the bad end.
@@ -888,8 +907,8 @@ function clDraw(){
   clSvt(c,L.sx,L.cy-R*0.3,R);
   c.fillStyle='#777'; c.font=`600 ${Math.round(R*0.05)}px ${NUMF}`; c.textAlign='center'; c.fillText('HOLD: TRIP RESET',L.sx+R*0.86,L.cy+R*0.86+R*0.17);
   c.fillStyle='#111'; c.font=`${ITAL} ${Math.round(R*0.075)}px ${NUMF}`; c.fillText('RPM x 1000',L.sx,L.cy+R*0.3);
-  c.font=`600 ${Math.round(R*0.06)}px ${NUMF}`; c.fillStyle=ODO.ol!=null&&ODO.ol<0?CRED:'#111';
-  c.fillText(ODO.odo==null?'ODO --':`ODO ${n0(ODO.odo)}  ·  OIL ${ODO.ol==null?'--':ODO.ol>=0?'IN '+n0(ODO.ol):'DUE'}`,L.sx,L.cy+R*0.42); c.fillStyle='#111';
+  c.font=`600 ${Math.round(R*0.05)}px ${NUMF}`; c.fillStyle=ODO.ol!=null&&ODO.ol<0?CRED:'#111';
+  c.fillText(ODO.odo==null?'ODO --':`ODO ${n0(ODO.odo)} · OIL ${ODO.ol==null?'--':ODO.ol>=0?'IN '+n0(ODO.ol):'DUE'}`,L.sx,L.cy+R*0.42); c.fillStyle='#111';
   const gtxt=CL.g?String(CL.g):'N', tip=CL.eg&&CL.g&&CL.eg!==CL.g?(CL.eg>CL.g?' ^':' v')+CL.eg:'';
   clLcd(c,L.sx,L.cy+R*0.6,R*0.5,R*0.16,'GEAR '+gtxt+tip);
   clNeedle(c,L.sx,L.cy,R,ta,0.92); clGlass(c,L.sx,L.cy,R);
@@ -974,6 +993,49 @@ function renderFills(factor){
    the phone's motion sensor stands in, with the same zero-and-learn setup. */
 // Glide: the big RPM / MPH numbers move smoothly between box readings (extrapolate the last trend for up to
 // 0.1 s, back to the last reading if nothing new comes in 0.25 s, then ease toward it) instead of jumping a few times a second.
+
+/* Knock (test bin 1f and later count it in PCM RAM): tile shows counts since the page connected; a beep + toast when
+   the PCM's knock control would have pulled timing (kc), so you know right away which pull to look at. */
+let kBase=null, kLast=null;
+function onKnock(d){
+  if(d.ka==null||d.ka<0){ $('knockTile').style.display='none'; return; }
+  $('knockTile').style.display='';
+  if(kBase==null) kBase={a:d.ka,c:d.kc};
+  const n=(d.kc-kBase.c+256)%256, all=(d.ka-kBase.a+256)%256;
+  $('knockV').textContent=n; $('knockV').style.color=n?'var(--red)':'';
+  $('knockSub').textContent=`knock control · ${all} raw pulses`;
+  if(kLast!=null&&d.kc!==kLast){ unlockAudio(); beep(); toast('Knock! '+((lastA&&lastA.rpm)?Math.round(lastA.rpm)+' rpm':'')); cmd('mark'); }
+  kLast=d.kc;
+}
+/* Check engine codes: plain-English names for the usual EEC-V / '96 Cobra codes */
+const DTC={P0102:'MAF sensor signal low',P0103:'MAF sensor signal high',P0112:'Intake air temp sensor low',P0113:'Intake air temp sensor high',
+P0117:'Coolant temp sensor low',P0118:'Coolant temp sensor high',P0122:'Throttle position sensor low',P0123:'Throttle position sensor high',
+P0125:'Engine slow to reach closed-loop temperature',P0131:'Bank 1 front O2 low voltage',P0133:'Bank 1 front O2 slow response',P0135:'Bank 1 front O2 heater',
+P0136:'Bank 1 rear O2 circuit',P0141:'Bank 1 rear O2 heater',P0151:'Bank 2 front O2 low voltage',P0153:'Bank 2 front O2 slow response',P0155:'Bank 2 front O2 heater',
+P0156:'Bank 2 rear O2 circuit',P0161:'Bank 2 rear O2 heater',P0171:'Bank 1 lean',P0172:'Bank 1 rich',P0174:'Bank 2 lean',P0175:'Bank 2 rich',
+P0300:'Random misfire',P0301:'Cylinder 1 misfire',P0302:'Cylinder 2 misfire',P0303:'Cylinder 3 misfire',P0304:'Cylinder 4 misfire',
+P0305:'Cylinder 5 misfire',P0306:'Cylinder 6 misfire',P0307:'Cylinder 7 misfire',P0308:'Cylinder 8 misfire',P0320:'Crank/PIP signal',
+P0340:'Cam position sensor',P0400:'EGR flow',P0401:'EGR flow too low',P0402:'EGR flow too high',P0411:'Secondary air (AIR) flow',
+P0420:'Bank 1 catalyst efficiency low',P0430:'Bank 2 catalyst efficiency low',P0443:'EVAP purge valve circuit',P0500:'Vehicle speed sensor',
+P0505:'Idle air control',P0603:'PCM keep-alive memory reset (battery was disconnected)',P0703:'Brake switch',P0705:'Transmission range sensor',
+P1000:'Readiness monitors not finished yet (normal after a clear)',P1131:'Bank 1 front O2 not switching, stuck lean',P1132:'Bank 1 front O2 not switching, stuck rich',
+P1151:'Bank 2 front O2 not switching, stuck lean',P1152:'Bank 2 front O2 not switching, stuck rich',P1260:'Anti-theft (PATS) disabled the engine',
+P1270:'Rev limiter or speed limiter reached',P1351:'Ignition diagnostic (IDM) input',P1400:'DPFE sensor low (the wideband lives on this input)',
+P1401:'DPFE sensor high (the wideband lives on this input)',P1405:'DPFE upstream hose',P1406:'DPFE downstream hose',P1408:'EGR flow out of range',
+P1443:'EVAP purge flow',P1500:'Vehicle speed sensor intermittent',P1505:'Idle air control at its limit',P1506:'Idle over-speed',P1507:'Idle under-speed',
+P1516:'IMRC plates: input error (bank 1)',P1517:'IMRC plates: not following the command (bank 2)',P1518:'IMRC plates stuck open',P1519:'IMRC plates stuck closed',
+P1520:'IMRC circuit',P1537:'IMRC bank 1 stuck open',P1538:'IMRC bank 2 stuck open',P1539:'A/C clutch circuit',P1605:'PCM keep-alive power interrupted',
+P1650:'Power steering pressure switch',P1703:'Brake switch out of range'};
+function showDtc(list){
+  const codes=list==='none'?[]:list.split(',').filter(Boolean);
+  $('dtcList').innerHTML=codes.length?codes.map(c=>`<div style="margin:4px 0"><b class="num">${c}</b> · ${DTC[c]||'Look this one up'}</div>`).join(''):'<b style="color:var(--green)">No codes stored.</b>';
+}
+let dtcArm=0;
+function dtcClear(){
+  const b=$('dtcClr');
+  if(Date.now()-dtcArm>4000){ dtcArm=Date.now(); b.textContent='Tap again to clear'; b.classList.add('lit'); setTimeout(()=>{ b.textContent='Clear codes'; b.classList.remove('lit'); },4000); return; }
+  dtcArm=0; b.textContent='Clear codes'; b.classList.remove('lit'); cmd('dtc clear');
+}
 let timeSent=false;
 const GL={rpm:{v:null,s:null,t:0,r:0},mph:{v:null,s:null,t:0,r:0}};
 function glFeed(k,v){ const g=GL[k], now=performance.now();
@@ -992,6 +1054,13 @@ function glFrame(now){
 /* '96 Cobra-style tach on the upright Drive screen (canvas), fed by the same glide values as the numbers */
 let svtOn=localStorage.getItem('svt')!=='off';
 function svtApply(){ document.body.classList.toggle('svt',svtOn); $('svtBtn').textContent=svtOn?'SVT':'Modern'; $('svtBtn').classList.toggle('lit',svtOn); }
+let theme=localStorage.getItem('theme')||'auto';
+const mqDark=matchMedia('(prefers-color-scheme: dark)');
+function themeApply(){ const light=theme==='light'||(theme==='auto'&&!mqDark.matches);
+  document.body.classList.toggle('light',light); document.documentElement.classList.toggle('light',light);
+  document.querySelectorAll('[data-theme]').forEach(b=>b.classList.toggle('lit',b.dataset.theme===theme)); }
+function setTheme(t){ theme=t; localStorage.setItem('theme',t); themeApply(); }
+mqDark.addEventListener&&mqDark.addEventListener('change',themeApply); themeApply();
 let relOn=localStorage.getItem('relays')==='on';
 function relApply(){ document.body.classList.toggle('relays',relOn); $('relBtn').textContent=relOn?'Installed':'Not installed'; $('relBtn').classList.toggle('lit',relOn); }
 function relToggle(){ relOn=!relOn; localStorage.setItem('relays',relOn?'on':'off'); relApply(); }
@@ -1023,15 +1092,15 @@ function svtDraw(){
   c.font=`italic 600 ${Math.round(R*0.07)}px -apple-system,system-ui,sans-serif`; c.fillStyle='#333'; c.fillText('RPM x 1000',cx,cy-R*0.16);
   // red italic SVT logo
   c.save(); c.translate(cx,cy-R*0.36); c.transform(1,0,-0.22,1,0,0); c.font=`900 ${Math.round(R*0.2)}px -apple-system,system-ui,sans-serif`;
-  c.fillStyle='#d81e24'; c.strokeStyle='#5a0000'; c.lineWidth=1; c.fillText('SVT',0,0); c.strokeText('SVT',0,0); c.restore();
+  c.fillStyle=SONIC; c.strokeStyle='#0b3a66'; c.lineWidth=1; c.fillText('SVT',0,0); c.strokeText('SVT',0,0); c.restore();
   // speed LCD (orange on black) + gear box
   const mph=GL.mph.s==null?null:Math.max(0,GL.mph.s), rpm=GL.rpm.s==null?0:Math.max(0,GL.rpm.s);
-  const lw=R*0.56, lh=R*0.24, lx=cx-R*0.42, ly=cy+R*0.4;
+  const lw=R*0.4, lh=R*0.21, lx=cx-R*0.3, ly=cy+R*0.38;   // sits between the 0 and 8 numerals
   c.fillStyle='#0b0b0b'; c.fillRect(lx,ly,lw,lh); c.strokeStyle='#555'; c.lineWidth=1.5; c.strokeRect(lx,ly,lw,lh);
-  c.font=`italic 700 ${Math.round(lh*0.78)}px ui-monospace,Menlo,monospace`; c.fillStyle='#ff9d1c'; c.textAlign='center';
-  c.fillText(mph==null?'--':String(Math.round(mph)),lx+lw*0.4,ly+lh*0.55);
-  c.font=`italic 700 ${Math.round(lh*0.3)}px -apple-system,system-ui,sans-serif`; c.fillText('MPH',lx+lw*0.84,ly+lh*0.7);
-  const gear=$('gear').textContent||'N', gs=R*0.26, gx=cx+R*0.33, gy=ly+lh/2;
+  c.font=`italic 700 ${Math.round(lh*0.74)}px ui-monospace,Menlo,monospace`; c.fillStyle='#ff9d1c'; c.textAlign='center';
+  c.fillText(mph==null?'--':String(Math.round(mph)),lx+lw*0.38,ly+lh*0.55);
+  c.font=`italic 700 ${Math.round(lh*0.28)}px -apple-system,system-ui,sans-serif`; c.fillText('MPH',lx+lw*0.86,ly+lh*0.7);
+  const gear=$('gear').textContent||'N', gs=R*0.19, gx=cx+R*0.22, gy=ly+lh/2;
   c.fillStyle='#0b0b0b'; c.fillRect(gx-gs/2,gy-gs/2,gs,gs); c.strokeStyle='#555'; c.strokeRect(gx-gs/2,gy-gs/2,gs,gs);
   c.font=`italic 800 ${Math.round(gs*0.72)}px ui-monospace,Menlo,monospace`; c.fillStyle='#ff9d1c'; c.fillText(gear,gx,gy+gs*0.04);
   // digital rpm under the dial, left
@@ -1040,7 +1109,7 @@ function svtDraw(){
   const a=ang(rpm); c.save(); c.shadowColor='rgba(0,0,0,.35)'; c.shadowBlur=4; c.shadowOffsetY=2;
   c.beginPath(); c.moveTo(cx+Math.cos(a+Math.PI/2)*R*0.035,cy+Math.sin(a+Math.PI/2)*R*0.035); c.lineTo(cx+Math.cos(a)*R*0.9,cy+Math.sin(a)*R*0.9);
   c.lineTo(cx+Math.cos(a-Math.PI/2)*R*0.035,cy+Math.sin(a-Math.PI/2)*R*0.035); c.lineTo(cx-Math.cos(a)*R*0.15,cy-Math.sin(a)*R*0.15); c.closePath();
-  c.fillStyle='#e01b22'; c.fill(); c.restore();
+  c.fillStyle=SONIC; c.fill(); c.restore();
   g=c.createRadialGradient(cx-R*.03,cy-R*.03,1,cx,cy,R*0.12); g.addColorStop(0,'#555'); g.addColorStop(1,'#050505');
   c.beginPath(); c.arc(cx,cy,R*0.11,0,2*Math.PI); c.fillStyle=g; c.fill();
   // MPG tip under the gear box
@@ -1180,9 +1249,11 @@ function onEvt(t){
       .sort((a,b)=>{const p=n=>n.startsWith('log_')?0:n.startsWith('drive_')?1:2; return p(a[0])-p(b[0])||b[0].localeCompare(a[0])});
     $('files').innerHTML=rows.map(([n,b])=>`<tr><td>${n}</td><td>${(b/1024).toFixed(0)} KB</td><td style="text-align:right"><button style="min-height:44px" onclick="getFile('${n}',${b},'prog')">Send</button></td></tr>`).join('')||'<tr><td colspan=3 class="sub">No logs yet</td></tr>';
   }else if(t.startsWith('file_end:')){
-    if(file){ const blob=new Blob(file.parts,{type:'text/csv'}); $(file.bar).style.display='none'; saveBlob(blob,file.name); file=null; hideSheet(); }
+    if(file){ const blob=new Blob(file.parts,{type:file.name.endsWith('.csv')?'text/csv':'application/octet-stream'}); $(file.bar).style.display='none'; saveBlob(blob,file.name); file=null; hideSheet(); }
   }else if(t.startsWith('fill_row:')){ if(!fillCollect){ fillRows=[]; fillCollect=true; } fillRows.push(t.slice(9)); }
   else if(t.startsWith('fills_end:')){ if(!fillCollect) fillRows=[]; fillCollect=false; renderFills(t.slice(10)); }
+  else if(t.startsWith('dtc:')) showDtc(t.slice(4));
+  else if(t.startsWith('mark:')) toast('Mark '+t.slice(5));
   else if(t.startsWith('msg:')) toast(t.slice(4));
   else if(t.startsWith('err:')) toast('Could not: '+t.slice(4));
 }
@@ -1222,7 +1293,7 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) wake(); 
 <script type="module">
 /* 3D car view on the Car tab. Shows what the box knows: engine running (body idles with a light shake,
    rocks once at start-up), parking lights, how far each window is down, and body lean from the G meter.
-   The car is a 1996 Mustang Cobra coupe built here (SN95 proportions in inches) until the owner's photo scan
+   The car is a 1996 Mustang Cobra coupe built here (SN95 proportions in inches) until the owner's own photo scan
    (car.glb) replaces the body. Window positions come from the box ("wl"/"wr", 0-100 % down); without
    them the page estimates from how long the window buttons were held (WIN_TRAVEL_S end to end). */
 import * as THREE from 'three';

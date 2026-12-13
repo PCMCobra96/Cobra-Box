@@ -185,7 +185,7 @@ constexpr uint16_t AL_RED = AL_LEAN_WOT | AL_OIL_LOW | AL_ECT_HOT | AL_FP_DROP;
 extern Live live;
 
 // Module entry points
-void obd_begin();   void obd_loop();  String obd_mode_text(); int obd_mode(); void obd_stream_retry();
+void obd_begin();   void obd_loop();  String obd_dtc(bool clear);  void ble_evt(const String& s);  String qh_mark();  String obd_mode_text(); int obd_mode(); void obd_stream_retry();
 void wb_from_pcm(float volts, int src);   // IEGR volts read from the PCM (OBD or QH)
 void clock_set(uint32_t unix_s, int tz_min); bool clock_ok(); time_t clock_now();   // local time from the phone
 void qh_begin();    void qh_loop();   String qh_status(); bool qh_logging(); String qh_cmd(const String& c);

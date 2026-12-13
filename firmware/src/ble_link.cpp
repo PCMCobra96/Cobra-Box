@@ -168,6 +168,9 @@ void handle(String cmd) {
     clock_set((uint32_t)strtoul(r.c_str(), nullptr, 10), sp > 0 ? r.substring(sp + 1).toInt() : 0);
     return;   // quiet
   }
+  if (cmd == "dtc") { evt(obd_dtc(false)); return; }
+  if (cmd == "dtc clear") { evt(obd_dtc(true)); return; }
+  if (cmd == "mark") { evt("mark:" + qh_mark()); return; }
   if (cmd == "obd stream") { obd_stream_retry(); evt("msg:PCM streaming will be tried again"); return; }
   if (cmd.startsWith("qh ")) { evt("msg:" + qh_cmd(cmd.substring(3))); return; }   // qh start | qh stop | qh status
   if (cmd.startsWith("loc ")) {   // "loc <lat> <lon>" from the phone, about once a second: route in the log when there is no GPS board
@@ -280,6 +283,8 @@ void pump_download() {
   }
 }
 }  // namespace
+
+void ble_evt(const String& s) { if (cEvt) evt(s); }
 
 void ble_begin() {
   cmdq = xQueueCreate(16, sizeof(CmdMsg));

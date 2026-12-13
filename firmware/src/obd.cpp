@@ -17,7 +17,7 @@
 
 namespace {
 HardwareSerial& obd = Serial1;
-enum class St { Reset, Init, Baud, Idle, Waiting, RapidSetup, Stream, Stopping };
+enum class St { Reset, Init, Baud, Idle, Waiting, RapidSetup, Stream, Stopping, Dtc };
 enum class Mode { Poll, Stream };
 St st = St::Reset;
 Mode mode = Mode::Poll;
@@ -33,6 +33,9 @@ int rapid_fails = 0;               // stream setups that got nothing
 bool rapid_off = false;            // gave up on streaming until the next reset
 uint32_t last_pkt_ms = 0, stream_start_ms = 0;
 int rapid_step = 0;
+// Trouble codes: 1 = read (mode 03), 2 = clear (mode 04). Streaming is paused for it and set up again after.
+int dtc_req = 0, dtc_step = 0;
+String dtc_cmds[4]; int n_dtc = 0;
 
 // IMRC + status flags memory reads (polling mode): header to the PCM, reads, header back to broadcast.
 const char* DMR_STEPS[] = {"ATSHC410F1", "230010141", "230004821", "230009521", "230013FC1", "230001A41", "ATSH616AF1"};
@@ -240,6 +243,30 @@ void request_next() {
   st = St::Waiting;
 }
 
+// "43" frames carry 3 codes each (2 bytes per code, 0000 = empty).
+String parse_dtcs(const String& r) {
+  String out; int a = 0;
+  while (a < (int)r.length()) {
+    int b = r.indexOf('\r', a); if (b < 0) b = r.length();
+    String ln = r.substring(a, b); a = b + 1;
+    int p = ln.indexOf("43"); if (p != 0 || ln.length() < 6) continue;
+    for (int i = 2; i + 4 <= (int)ln.length(); i += 4) {
+      int hi = hexb(ln, i), lo = hexb(ln, i + 2); if (!hi && !lo) continue;
+      char c[7]; snprintf(c, sizeof c, "%c%d%X%02X", "PCBU"[hi >> 6], (hi >> 4) & 3, hi & 0xF, lo);
+      if (out.indexOf(c) < 0) { if (out.length()) out += ','; out += c; }
+    }
+  }
+  return out;
+}
+
+void start_dtc() {
+  n_dtc = 0;
+  if (mode == Mode::Stream) dtc_cmds[n_dtc++] = "2A00010203040506";   // stop the packets so the answer isn't buried
+  dtc_cmds[n_dtc++] = "ATSH616AF1";
+  dtc_cmds[n_dtc++] = dtc_req == 2 ? "04" : "03";
+  mode = Mode::Poll; dtc_step = 0; send(dtc_cmds[0]); st = St::Dtc;
+}
+
 void start_rapid() { build_rapid_cmds(); rapid_step = 0; send(rapid_cmds[0]); st = St::RapidSetup; st_ms = millis(); }
 
 void rapid_failed(const char* why) {
@@ -276,6 +303,7 @@ void obd_loop() {
       else if (ch != ' ') rx += ch;
       if (rx.length() > 64) rx = "";
     }
+    if (dtc_req) { obd.print('\r'); st = St::Stopping; st_ms = now; rx = ""; last_pkt_ms = stream_start_ms + 1; return; }
     if (now - last_pkt_ms > 1500) {       // stream stopped (key off, PCM reset): stop listening, set it up again
       Serial.println("OBD: stream stopped, restarting");
       obd.print('\r'); st = St::Stopping; st_ms = now; rx = "";
@@ -307,6 +335,7 @@ void obd_loop() {
       if (!fast_baud) switch_baud();
       rx = ""; st = St::Idle; break;
     case St::Idle:
+      if (dtc_req && dmr_step < 0) { start_dtc(); break; }
       // Streaming needs the fast serial link (about 3,000 characters a second).
       if (fast_baud && !rapid_off && live.obd_ok_ms && mode == Mode::Poll && dmr_step < 0) { start_rapid(); break; }
       request_next(); break;
@@ -326,6 +355,7 @@ void obd_loop() {
     case St::Stopping:
       if (prompt || now - st_ms > 500) {
         if (last_pkt_ms == stream_start_ms) { rapid_failed("no packets"); break; }
+        if (dtc_req) { mode = Mode::Stream; rx = ""; start_dtc(); break; }   // stream still on in the PCM: stop it first
         mode = Mode::Poll; rx = ""; st = St::Idle;   // Idle sets the stream up again
       }
       break;
@@ -345,10 +375,30 @@ void obd_loop() {
       }
       break;
     case St::Stream: break;
+    case St::Dtc:
+      if (prompt || now - sent_ms > (dtc_step == n_dtc - 1 ? 3000u : 400u)) {
+        rx.toUpperCase();
+        if (dtc_step == n_dtc - 1) {
+          if (dtc_req == 1) {
+            if (!prompt) ble_evt("err:the PCM didn't answer the code request");
+            else { String c = parse_dtcs(rx); ble_evt("dtc:" + (c.length() ? c : String("none"))); Serial.println("OBD codes: " + (c.length() ? c : String("none"))); }
+          } else ble_evt(rx.indexOf("44") >= 0 ? String("msg:Codes cleared. The check engine light goes out; readiness monitors start over.") : String("err:the PCM didn't confirm the clear"));
+          dtc_req = 0; st = St::Idle;     // Idle sets streaming up again if it was on
+        } else send(dtc_cmds[++dtc_step]);
+      }
+      break;
   }
   if (st != St::Init && st != St::Reset && !live.obd_ok_ms && init_done_ms && now - init_done_ms > 15000) {
     Serial.println("OBD: no answer from the PCM for 15 s, setting the adapter up again");
     st = St::Reset; dmr_step = -1; if (dbg_left < 12) dbg_left = 12;
   }
   if (st != St::Init && live.obd_ok_ms && now - live.obd_ok_ms > 10000) { live.obd_ok_ms = 0; st = St::Reset; dmr_step = -1; }
+}
+
+// From the phone: read codes, or clear them (engine must be off, key on).
+String obd_dtc(bool clear) {
+  if (!live.obd_ok_ms) return "err:PCM not talking (key on?)";
+  if (clear && !isnan(live.rpm) && live.rpm > 100) return "err:Turn the engine off (key on) to clear codes";
+  dtc_req = clear ? 2 : 1;
+  return clear ? "msg:Clearing codes..." : "msg:Reading codes...";
 }

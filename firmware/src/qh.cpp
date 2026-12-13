@@ -346,3 +346,17 @@ String qh_cmd(const String& c) {
   if (c == "stop") { auto_on = false; stop_log(); return "QH log closed (auto logging off until qh start)"; }
   return "QH " + qh_status();
 }
+
+// "Mark" button: note the moment in /logs/marks.csv (QH log name + its time, drive log name) for the tune thread.
+String qh_mark() {
+  static int n = 0; n++;
+  float t = (logging && log_t0) ? (last_sample_ms - log_t0) / 1000.0f : -1;
+  File m = SD.open("/logs/marks.csv", FILE_APPEND);
+  if (m) {
+    if (m.size() == 0) m.println("mark,qh_log,qh_time_s,drive_log,box_ms,rpm,mph");
+    m.println(String(n) + "," + (logging ? log_name.substring(6) : String("-")) + "," + (t >= 0 ? String(t, 2) : String("")) + "," +
+              log_current_name() + "," + String(millis()) + "," + (isnan(live.rpm) ? String("") : String(live.rpm, 0)) + "," + (isnan(live.mph) ? String("") : String(live.mph, 1)));
+    m.close();
+  }
+  return String(n) + (t >= 0 ? " at " + String(t, 1) + " s in " + log_name.substring(6) : String(" (no QuarterHorse log running)"));
+}
