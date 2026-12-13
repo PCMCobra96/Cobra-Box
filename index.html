@@ -1299,6 +1299,8 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) wake(); 
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 
 const WIN_TRAVEL_S = 3.5;                 // full up-to-down time of an SN95 window motor (estimate)
 const S = window.carState;                // written by the main script from the box frames
@@ -1527,7 +1529,7 @@ const c3color = $('c3color'); if (c3color) c3color.value = paintHex;
 { const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d');
   const g = x.createRadialGradient(64, 32, 4, 64, 32, 62); g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 64);
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(250, 115), new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false}));
-  sh.rotation.x = -Math.PI / 2; sh.position.y = 0.05; car.add(sh); }
+  sh.rotation.x = -Math.PI / 2; sh.position.y = 0.05; sh.name = 'shadow'; car.add(sh); }
 
 /* ---------- live state ---------- */
 const est = (() => { try { return JSON.parse(localStorage.getItem('winPos')) || {L: 0, R: 0}; } catch (e) { return {L: 0, R: 0}; } })();
@@ -1582,6 +1584,29 @@ renderer.setAnimationLoop(now => { if (wrap.offsetParent && !document.hidden) fr
 $('c3msg').remove();
 $('c3src').textContent = '· 1996 Mustang Cobra';
 window._c3 = {cam, ctl};
+
+/* ---------- the owner's own car: photo scan (KIRI Engine), cut out of the garage and cleaned up ----------
+   car.glb is in inches, front toward +x, ground at y = 0, same as the stand-in. The scan's glass and roof
+   came out patchy, so they were rebuilt as smooth panels ("roof" and "glass" meshes); the plate is blanked.
+   When it loads it replaces the stand-in body and wheels; lean, idle shake and start rock still apply. */
+new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('car.glb?v=1', g => {
+  const scan = g.scene;
+  const roofM = new THREE.MeshPhysicalMaterial({color: 0x0b0c0f, metalness: 0.2, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide});
+  const glassS = new THREE.MeshPhysicalMaterial({color: 0x0a0e14, metalness: 0.85, roughness: 0.06, side: THREE.DoubleSide});
+  scan.traverse(o => {
+    if (!o.isMesh) return;
+    o.geometry.computeVertexNormals();
+    const n = (o.material && o.material.name) || o.name;
+    if (n === 'paint' || o.name === 'roof') o.material = roofM;
+    else if (n === 'glass' || o.name === 'glass') o.material = glassS;
+    else { const m = o.material; m.metalness = 0; m.roughness = 0.5; m.envMapIntensity = 0.35; m.side = THREE.DoubleSide; }
+  });
+  body.children.forEach(c => c.visible = false);
+  car.children.forEach(c => { if (c !== body && c.name !== 'shadow') c.visible = false; });
+  body.add(scan);
+  $('c3src').textContent = '· your car (scan)';
+  const pl = document.querySelector('.c3paint'); if (pl) pl.style.display = 'none';
+}, undefined, () => {});   // no scan file: keep the stand-in
 $('c3color').value = paintHex;
 $('c3color').addEventListener('input', e => { paintHex = e.target.value; paint.color.set(paintHex); try { localStorage.setItem('carPaint', paintHex); } catch (err) {} });
 </script>
