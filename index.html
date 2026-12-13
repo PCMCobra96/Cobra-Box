@@ -470,33 +470,64 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.
 $('setupBtn').onclick=()=>show('setup');
 
 /* Bluetooth */
+// Connecting: the first time needs a tap (the browser's device picker). After that the page connects by itself
+// when it opens, when it comes back to the front, and after any dropout, retrying until it's back.
+let linking=false, wantLink=false, linkTries=0;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const within=(p,ms,what)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error(what+' took too long')),ms))]);
+function setDev(d){ if(dev===d) return; dev=d; dev.addEventListener('gattserverdisconnected',onDrop); }
 $('connect').onclick=async()=>{
-  if(cCmd) return;
+  if(cCmd||linking) return;
   if(!navigator.bluetooth){toast('Open this page in Bluefy to use Bluetooth');return}
   try{
-    dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]});
-    dev.addEventListener('gattserverdisconnected',onDrop);
-    await link();
-  }catch(e){cCmd=null; document.body.classList.remove('on'); $('connTxt').textContent='Connect'; toast('Not connected: '+errTxt(e))}
+    if(!dev) setDev(await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]}));
+    localStorage.setItem('boxKnown','1');
+    wantLink=true; await keepLinked(true);
+  }catch(e){ if(!cCmd){ $('connTxt').textContent='Connect'; toast('Not connected: '+errTxt(e)); } }
 };
-// Reconnect by itself when the page opens, if this browser remembers the box (no tap needed).
-(async()=>{ try{ if(navigator.bluetooth&&navigator.bluetooth.getDevices){
-  const ds=await navigator.bluetooth.getDevices(); dev=ds.find(d=>d.name==='Cobra Box');
-  if(dev){ dev.addEventListener('gattserverdisconnected',onDrop); $('connTxt').textContent='Connecting'; await link(); } } }catch(e){ $('connTxt').textContent='Connect'; } })();
+// Try until connected. Waits a little longer after each miss (0.5 s up to 4 s); gives up after ~2 min
+// (box off) and tries again when the page comes back to the front or on a tap.
+async function keepLinked(loud){
+  if(linking||cCmd||!dev) return; linking=true;
+  try{
+    for(linkTries=0; wantLink&&!cCmd&&linkTries<40; linkTries++){
+      $('connTxt').textContent=linkTries?'Connecting · '+(linkTries+1):'Connecting';
+      try{ await link(); return; }
+      catch(e){ if(loud&&linkTries===0) toast('Trying again: '+errTxt(e)); try{dev.gatt.disconnect()}catch(_){}
+                if(document.hidden) break; await sleep(Math.min(4000,500+linkTries*500)); }
+    }
+    if(!cCmd) $('connTxt').textContent='Connect';
+  } finally { linking=false; }
+}
+const hooked=new WeakSet();
+function hook(ch,fn){ if(hooked.has(ch)) return; hooked.add(ch); ch.addEventListener('characteristicvaluechanged',fn); }
 async function link(){
-  const srv=await dev.gatt.connect(), s=await srv.getPrimaryService(SVC);
-  cCmd=await s.getCharacteristic(U(2));
-  const live=await s.getCharacteristic(U(1)), evt=await s.getCharacteristic(U(3)), fch=await s.getCharacteristic(U(4));
+  const srv=await within(dev.gatt.connect(),8000,'Connecting');
+  const s=await within(srv.getPrimaryService(SVC),5000,'Finding the box service');
+  const ch=[]; for(const n of [2,1,3,4]) ch.push(await within(s.getCharacteristic(U(n)),4000,'Reading the box'));
+  const [cc,live,evt,fch]=ch;
   liveSt.n=0; liveSt.bad=0; liveSt.err=''; liveSt.ch=live;
-  live.addEventListener('characteristicvaluechanged',e=>onLiveRaw(e.target.value));
-  evt.addEventListener('characteristicvaluechanged',e=>onEvt(new TextDecoder().decode(e.target.value)));
-  fch.addEventListener('characteristicvaluechanged',e=>onChunk(e.target.value));
-  await live.startNotifications(); await evt.startNotifications(); await fch.startNotifications();
-  timeSent=false;
+  hook(live,e=>onLiveRaw(e.target.value));
+  hook(evt,e=>onEvt(new TextDecoder().decode(e.target.value)));
+  hook(fch,e=>onChunk(e.target.value));
+  // One at a time: iOS refuses overlapping descriptor writes. LIVE first so data flows as soon as possible.
+  await within(live.startNotifications(),6000,'Pairing'); await evt.startNotifications(); await fch.startNotifications();
+  cCmd=cc; timeSent=false; writing=Promise.resolve();
   document.body.classList.add('on'); $('connTxt').textContent='Connected';
   // If no live data shows up within 3 s, say so and fall back to reading the value directly.
   clearTimeout(liveSt.t); liveSt.t=setTimeout(liveCheck,3000);
 }
+// Opening the page: reconnect by itself if this browser remembers the box.
+async function autoLink(){
+  if(cCmd||linking||!navigator.bluetooth) return;
+  try{
+    if(!dev&&navigator.bluetooth.getDevices){ const ds=await navigator.bluetooth.getDevices(); const d=ds.find(d=>d.name==='Cobra Box'); if(d) setDev(d); }
+    if(dev){ wantLink=true; await keepLinked(false); }
+    else if(localStorage.getItem('boxKnown')) $('connTxt').textContent='Tap to connect';
+  }catch(e){ $('connTxt').textContent='Connect'; }
+}
+autoLink();
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&!cCmd) autoLink(); });
 const liveSt={n:0,bad:0,err:'',ch:null,t:0,poll:0};
 // Debug: show how many live messages arrived right in the status pill (page v4).
 setInterval(()=>{ if(cCmd&&document.body.classList.contains('on')) $('connTxt').textContent='Connected · '+liveSt.n+(lastA.oh!=null?' · PCM '+lastA.oh+'/s'+(lastA.om?' stream':''):'')+(lastA.qh===2?' · QH log':lastA.qh===1?' · QH':'')+(liveSt.bad?' · err '+liveSt.bad+' '+liveSt.err.slice(0,30):'')+(liveSt.poll?' · rd':''); },1000);
@@ -517,9 +548,9 @@ function liveCheck(){
   else if(liveSt.n===0) toast('Still no live data from the box');
 }
 async function onDrop(){
-  document.body.classList.remove('on'); $('connTxt').textContent='Reconnecting'; cCmd=null;
-  for(let i=0;i<20&&!cCmd;i++){try{await link()}catch(e){await new Promise(r=>setTimeout(r,1500))}}
-  if(!cCmd) $('connTxt').textContent='Connect';
+  document.body.classList.remove('on'); cCmd=null; $('connTxt').textContent='Reconnecting';
+  if(liveSt.poll){ clearInterval(liveSt.poll); liveSt.poll=0; }
+  await sleep(300); keepLinked(false);
 }
 function cmd(t){
   if(!cCmd){toast('Not connected');return Promise.resolve()}

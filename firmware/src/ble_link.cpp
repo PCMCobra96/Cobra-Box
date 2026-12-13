@@ -54,9 +54,12 @@ struct CmdMsg { char s[64]; };
 class ServerCB : public NimBLEServerCallbacks {
   // Ask the phone to pair (passkey) right away. iOS/Bluefy doesn't always start pairing on its own, and
   // without it the encrypted LIVE/EVT/FILE notifications never flow even though the link shows connected.
-  void onConnect(NimBLEServer*, ble_gap_conn_desc* desc) override {
+  void onConnect(NimBLEServer* srv, ble_gap_conn_desc* desc) override {
     connected = true;
     NimBLEDevice::startSecurity(desc->conn_handle);
+    // Ask for a 15-30 ms connection interval (iOS's fastest; its default is ~30-50 ms) and a 4 s supervision
+    // timeout, so frames go out with less delay and a short dropout doesn't drop the link.
+    srv->updateConnParams(desc->conn_handle, 12, 24, 0, 400);
     NimBLEDevice::startAdvertising();   // iOS keeps the media-remote link open; keep advertising so Bluefy still finds the box
   }
   void onDisconnect(NimBLEServer*) override {
@@ -282,6 +285,7 @@ void ble_begin() {
   cmdq = xQueueCreate(16, sizeof(CmdMsg));
   NimBLEDevice::init("Cobra Box");
   NimBLEDevice::setMTU(247);
+  NimBLEDevice::setPower(ESP_PWR_LVL_P9);                  // full radio power: phone in a mount, box under the dash
   NimBLEDevice::setSecurityAuth(true, true, true);         // bonding, MITM, secure connections
   NimBLEDevice::setSecurityPasskey(settings.passkey);
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);  // phone asks for the passkey
@@ -311,6 +315,8 @@ void ble_begin() {
   adv->addServiceUUID(hid->hidService()->getUUID());
   adv->addServiceUUID(SVC);
   adv->setScanResponse(true);
+  adv->setMinInterval(32);                        // advertise every 20-30 ms: the phone finds the box (and reconnects) faster
+  adv->setMaxInterval(48);
   adv->start();
 }
 
