@@ -77,6 +77,12 @@ void analog_loop() {
       // Heavy smoothing: fuel slosh in corners and under braking swings the sender for seconds.
       smooth_fuel = isnan(smooth_fuel) ? v : smooth_fuel + 0.002f * (v - smooth_fuel);
       live.fuel_v = smooth_fuel;
+      // Is the sender wire real? A floating input wanders/decays; a real sender sits still when parked.
+      // fuel_fast follows quickly; fuel_noise = raw spread over the last 3 s window.
+      static float fmin = 99, fmax = -99; static uint32_t fwin = 0;
+      live.fuel_fast = isnan(live.fuel_fast) ? v : live.fuel_fast + 0.1f * (v - live.fuel_fast);
+      fmin = min(fmin, v); fmax = max(fmax, v);
+      if (now - fwin > 3000) { live.fuel_noise = fmax - fmin; fmin = 99; fmax = -99; fwin = now; }
       break;
     }
     case ADC_CH_OIL: {

@@ -86,6 +86,7 @@ struct Live {
   uint32_t qh_samples = 0;         // samples written to the current QuarterHorse log
   // Analog
   float fuel_v = NAN, oil_psi = NAN, wb_v = NAN, afr = NAN, vbat = NAN;
+  float fuel_fast = NAN, fuel_noise = NAN;  // quick fuel sender average + raw spread (3 s), to spot a floating input
   float v5 = NAN;                  // box 5 V rail (ADC 2 A1), for the ratiometric fuel pressure sender
   // Wideband source: the PCM's own IEGR reading (QuarterHorse 0xC1A4 or OBD memory read of register 0x01A4)
   // wins over the box's ADC tap. afr_src: 0 box ADC, 1 PCM over OBD, 2 QuarterHorse.

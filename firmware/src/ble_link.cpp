@@ -102,7 +102,7 @@ String n(float v, int d) { return isnan(v) ? String("null") : String(v, d); }
 
 // setValue(const char*) would send the pointer itself (4 bytes), not the text: always pass bytes + length.
 void evt(const String& s) {
-  if (s.startsWith("obd:")) { /* already on the serial log */ } else if (!s.startsWith("list:")) Serial.println("EVT " + s);
+  if (s.startsWith("obd:")) { /* already on the serial log */ } else Serial.println("EVT " + s);
   cEvt->setValue((const uint8_t*)s.c_str(), s.length()); cEvt->notify();
 }
 
@@ -161,10 +161,13 @@ void handle(String cmd) {
   // "fuel now <0-1>": what the dash gauge reads now. Sets the tank level, and two readings at least a
   // quarter tank apart teach the box the sender's empty and full voltages (no need to run the tank dry).
   if (cmd.startsWith("fuel now ")) {
-    float f = constrain(cmd.substring(9).toFloat(), 0.0f, 1.0f), v = live.fuel_v;
+    float f = constrain(cmd.substring(9).toFloat(), 0.0f, 1.0f), v = live.fuel_fast;
     settings.tank_gal_at_fill = f * TANK_GALLONS + settings.gal_used_since_fill;
     String m = "Tank set to " + n(f * TANK_GALLONS, 1) + " gal";
-    if (!isnan(v)) {
+    // Only learn from a sender reading that looks real: steady (3 s spread under 0.15 V), off the rails.
+    bool real = !isnan(v) && !isnan(live.fuel_noise) && live.fuel_noise < 0.15f && v > 0.1f && v < 11.5f;
+    if (!isnan(v) && !real) m += ". Sender reading not steady (wire not connected?), not saved";
+    if (real) {
       if (!isnan(settings.fp_v) && fabsf(f - settings.fp_f) >= 0.2f && fabsf(v - settings.fp_v) > 0.05f) {
         float b = (v - settings.fp_v) / (f - settings.fp_f);   // sender volts per full tank
         settings.fuel_v_empty = v - b * f; settings.fuel_v_full = settings.fuel_v_empty + b;
@@ -174,6 +177,7 @@ void handle(String cmd) {
     }
     settings_save(); evt("msg:" + m); return;
   }
+  if (cmd == "fuel cal clear") { settings.fp_v = NAN; settings.fuel_v_empty = NAN; settings.fuel_v_full = NAN; settings_save(); evt("msg:Fuel sender learning cleared"); return; }
   if (cmd == "cal fuel empty") { settings.fuel_v_empty = live.fuel_v; settings_save(); evt("msg:empty = " + n(live.fuel_v, 3) + " V"); return; }
   if (cmd == "cal fuel full")  { settings.fuel_v_full = live.fuel_v;  settings_save(); evt("msg:full = " + n(live.fuel_v, 3) + " V"); return; }
   if (cmd.startsWith("wb ")) {   // "wb <slope> <offset>"  lambda = slope*V + offset
