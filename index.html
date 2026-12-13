@@ -510,10 +510,17 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const within=(p,ms,what)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error(what+' took too long')),ms))]);
 function setDev(d){ if(dev===d) return; dev=d; dev.addEventListener('gattserverdisconnected',onDrop); }
 $('connect').onclick=async()=>{
-  if(cCmd||linking) return;
+  if(cCmd) return;
   if(!navigator.bluetooth){toast('Open this page in Bluefy to use Bluetooth');return}
+  // A tap always opens the device picker (it must start inside the tap, before any wait), even while the
+  // page is still retrying a remembered box in the background. That retry stops while the picker is up.
+  let pick; try{ pick=navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]}); }catch(e){ toast('Not connected: '+errTxt(e)); return; }
+  wantLink=false;
   try{
-    if(!dev) setDev(await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]}));
+    const d=await pick;
+    while(linking) await sleep(100);
+    if(dev&&dev!==d){ try{dev.gatt.disconnect()}catch(_){} dev.removeEventListener('gattserverdisconnected',onDrop); dev=null; }
+    setDev(d);
     localStorage.setItem('boxKnown','1');
     wantLink=true; await keepLinked(true);
   }catch(e){ if(!cCmd){ $('connTxt').textContent='Connect'; toast('Not connected: '+errTxt(e)); } }
