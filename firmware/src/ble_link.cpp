@@ -75,9 +75,10 @@ class ServerCB : public NimBLEServerCallbacks {
     NimBLEDevice::startAdvertising();   // iOS keeps the media-remote link open; keep advertising so Bluefy still finds the box
   }
   void onMTUChange(uint16_t, ble_gap_conn_desc* desc) override { if (desc->conn_handle == live_conn) set_chunk(live_conn); }
-  void onDisconnect(NimBLEServer* srv) override {
-    connected = srv->getConnectedCount() > 0; downloading = false;
-    live_conn = 0xFFFF; live_chunk = 20;
+  void onDisconnect(NimBLEServer* srv, ble_gap_conn_desc* desc) override {
+    connected = srv->getConnectedCount() > 0;
+    // Only the phone page's link matters here: iOS's media-remote link can drop on its own.
+    if (desc->conn_handle == live_conn) { downloading = false; live_conn = 0xFFFF; live_chunk = 20; }
     relays_command("allstop");               // never leave a window moving without the phone
     NimBLEDevice::startAdvertising();
   }
