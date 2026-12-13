@@ -555,16 +555,16 @@ $('connect').onclick=async()=>{
 };
 // Try until connected. Waits a little longer after each miss (0.5 s up to 4 s); gives up after ~2 min
 // (box off) and tries again when the page comes back to the front or on a tap.
-async function keepLinked(loud){
+async function keepLinked(loud,maxTries=40){
   if(linking||cCmd||!dev) return; linking=true;
   try{
-    for(linkTries=0; wantLink&&!cCmd&&linkTries<40; linkTries++){
+    for(linkTries=0; wantLink&&!cCmd&&linkTries<maxTries; linkTries++){
       $('connTxt').textContent=linkTries?'Connecting · '+(linkTries+1):'Connecting';
       try{ await link(); return; }
       catch(e){ if(loud&&linkTries===0) err('Connect try failed: '+errTxt(e)); try{dev.gatt.disconnect()}catch(_){}
                 if(document.hidden) break; await sleep(Math.min(4000,500+linkTries*500)); }
     }
-    if(!cCmd) $('connTxt').textContent='Connect';
+    if(!cCmd) $('connTxt').textContent=maxTries<40?'Tap to connect':'Connect';
   } finally { linking=false; }
 }
 const hooked=new WeakSet();
@@ -590,7 +590,7 @@ async function autoLink(){
   if(cCmd||linking||!navigator.bluetooth) return;
   try{
     if(!dev&&navigator.bluetooth.getDevices){ const ds=await navigator.bluetooth.getDevices(); const d=ds.find(d=>d.name==='Cobra Box'); if(d) setDev(d); }
-    if(dev){ wantLink=true; await keepLinked(false); }
+    if(dev){ wantLink=true; await keepLinked(false,3); }   // a few quick tries; then a tap opens the device list
     else if(LS.get('boxKnown')) $('connTxt').textContent='Tap to connect';
   }catch(e){ $('connTxt').textContent='Connect'; }
 }
