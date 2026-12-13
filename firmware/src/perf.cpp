@@ -165,5 +165,8 @@ void inputs_loop() {
   step(hi, digitalRead(PIN_IN_FAN_HI) == LOW);
   step(ac, digitalRead(PIN_IN_AC) == HIGH);      // clutch feed has 12 V when engaged
   if (live.pcm_flags_ms && millis() - live.pcm_flags_ms < 3000) return;   // the PCM's own fan / A/C bits win (no wire taps needed)
+  // No fan / A/C wire taps are installed (the PCM's bits replace them), so an unwired pin floats low and
+  // looked like "fan high". Only trust the wires if settings say they're fitted; otherwise show off.
+  if (!settings.io_taps) { live.fan_lo = live.fan_hi = live.ac = false; return; }
   live.fan_lo = lo > 5; live.fan_hi = hi > 5; live.ac = ac > 5;
 }
