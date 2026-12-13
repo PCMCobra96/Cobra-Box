@@ -338,7 +338,7 @@ body:not(.relays) .relayui{display:none!important}
   <div class="card car3d"><div class="lbl">Your car <span class="sub" id="c3src" style="text-transform:none;letter-spacing:0"></span></div>
     <div id="c3wrap"><canvas id="c3"></canvas><div id="c3msg" class="sub">Loading the 3D view…</div></div>
     <div class="c3st"><span id="c3eng">Engine off</span><span id="c3lt">Lights off</span><span id="c3wl" class="relayui">Driver window up</span><span id="c3wr" class="relayui">Passenger window up</span></div>
-    <label class="c3paint sub">Paint <input type="color" id="c3color" value="#a3141c"></label>
+    <label class="c3paint sub">Paint <input type="color" id="c3color" value="#0b0c0f"></label>
   </div>
   <div class="card"><div class="lbl">Check engine codes</div>
     <div id="dtcList" class="sub" style="margin:8px 0 10px">Tap Read with the key on.</div>
@@ -1321,19 +1321,20 @@ scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x202020, 1.1));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(120, 260, 160); scene.add(sun);
 
 /* ---------- materials ---------- */
-let paintHex = localStorage.getItem('carPaint') || '#a3141c';   // '96 Cobra Laser Red until set
+let paintHex = localStorage.getItem('carPaint') || '#0b0c0f';   // Black, like the owner's car, until set
+if (paintHex === '#a3141c') paintHex = '#0b0c0f';                  // old Laser Red default
 const paint = new THREE.MeshPhysicalMaterial({side: THREE.DoubleSide, color: paintHex, metalness: 0.5, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08});
 const dark = new THREE.MeshStandardMaterial({color: 0x0a0b0d, roughness: 0.15, metalness: 0.6});         // fixed glass, openings
 const trim = new THREE.MeshStandardMaterial({color: 0x111214, roughness: 0.7});
 const seatM = new THREE.MeshStandardMaterial({color: 0x6a5f55, roughness: 0.9});
 const rubber = new THREE.MeshStandardMaterial({color: 0x161616, roughness: 0.95});
-const rimM = new THREE.MeshStandardMaterial({color: 0xc9ccd2, metalness: 1, roughness: 0.25});
+const rimM = new THREE.MeshStandardMaterial({color: 0xd4d7dc, metalness: 0.9, roughness: 0.22});
 const beltY = 37;                                                   // window sill height, inches
 const sill = new THREE.Plane(new THREE.Vector3(0, 1, 0), -beltY), sillW = sill.clone();
 const glassM = new THREE.MeshPhysicalMaterial({color: 0x4a6a8a, metalness: 0.6, roughness: 0.05, transparent: true, opacity: 0.9,
   side: THREE.DoubleSide, clippingPlanes: [sillW]});
 const lamp = (c, e) => new THREE.MeshStandardMaterial({color: c, emissive: e, emissiveIntensity: 0, roughness: 0.2, metalness: 0.3});
-const headM = lamp(0xd7dde4, 0xfff4dc), parkM = lamp(0xd99a2b, 0xffa020), tailM = lamp(0x5a0a0a, 0xff1a10);
+const headM = lamp(0xd7dde4, 0xfff4dc), parkM = lamp(0xd99a2b, 0xffa020), tailM = lamp(0x3a0606, 0xff1a10);   // smoked red tri-bar tails
 
 /* ---------- body (x = forward, y = up, z = passenger side; front axle 34 in behind the bumper) ---------- */
 const L = 182, WB = 101.3, FA = 34, RA = FA + WB, TR = 12.9, X = x => L / 2 - x;   // X(): inches from front bumper -> scene x
@@ -1418,10 +1419,12 @@ part(new THREE.BoxGeometry(0.6, 1.6, 3), rimM, X(0.1), 18.6, 0);
 part(new THREE.BoxGeometry(1.2, 2.4, 36), dark, X(1.7), 11.5, 0);               // lower intake
 // exhaust tips
 [-1, 1].forEach(s => { const t = part(new THREE.CylinderGeometry(1.7, 1.7, 5, 16), rimM, X(181), 8.5, s * 20); t.rotation.z = Math.PI / 2; });
-// lamps: swept SN95 headlights, amber parking lamps in the bumper corners, fog lamps, tri-bar tail lights
+// '96 Cobra hood: two round vents ahead of the cowl
+[-1, 1].forEach(s => { const v = part(new THREE.CircleGeometry(1, 20), scoopM, X(56), lerpT(56, TOP) + 0.35, s * 12.5); v.rotation.x = -Math.PI / 2; v.scale.set(3.4, 2.4, 1); });
+// lamps: clear swept SN95 headlights with the amber corner lamp outboard, round fog lamps, smoked tri-bar tail lights
 [-1, 1].forEach(s => {
   const hl = lampBox(7, 2.4, 10, headM, X(6.5), 23.9, s * 23.5); hl.rotation.z = -0.16; hl.rotation.y = s * 0.2;
-  lampBox(1.4, 1.8, 5, parkM, X(3.2), 15.5, s * 28.5);
+  { const pk = lampBox(5, 2.2, 3.6, parkM, X(9), 23.4, s * 29.4); pk.rotation.z = -0.16; pk.rotation.y = s * 0.55; }   // amber corner wraps the fender
   const fog = part(new THREE.CylinderGeometry(2, 2, 1, 20), headM, X(0.8), 12.8, s * 24); fog.rotation.z = Math.PI / 2;
   for (let i = 0; i < 3; i++) lampBox(1.2, 6.2, 3.8, tailM, -92.7, 30.2, s * (15 + i * 4.6));     // three vertical bars per side
   lampBox(1.0, 6.8, 14.8, trim, -92.4, 30.2, s * 19.6);
@@ -1434,8 +1437,8 @@ const gTex = (() => { const c = document.createElement('canvas'); c.width = c.he
 const glows = [];
 const glow = (color, size, x, y, z, kind) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({map: gTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0}));
   s.scale.set(size, size, 1); s.position.set(x, y, z); s.userData.kind = kind; body.add(s); glows.push(s); };
-[-1, 1].forEach(s => { glow(0xffa020, 14, X(1.2), 15.5, s * 28.5, 'park'); glow(0xff2010, 20, -94, 30.2, s * 19.6, 'park'); });
-// wheels (FR500-style five spokes), not part of the shaking body
+[-1, 1].forEach(s => { glow(0xffa020, 14, X(7.5), 23.4, s * 30.5, 'park'); glow(0xff2010, 20, -94, 30.2, s * 19.6, 'park'); });
+// wheels (silver FR500-style, five split spokes), not part of the shaking body
 const wheel = (x, z, w) => {
   const g = new THREE.Group(); g.position.set(X(x), TR, z); car.add(g);
   const tire = new THREE.Mesh(new THREE.CylinderGeometry(TR, TR, w, 32, 1, true), rubber); tire.rotation.x = Math.PI / 2; g.add(tire);
@@ -1443,8 +1446,8 @@ const wheel = (x, z, w) => {
   const face = new THREE.Group(); face.position.z = Math.sign(z) * (w / 2 - 1.2); g.add(face);
   const hub = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 1.4, 16), rimM); hub.rotation.x = Math.PI / 2; face.add(hub);
   const lip = new THREE.Mesh(new THREE.TorusGeometry(8.4, 0.5, 8, 32), rimM); face.add(lip);
-  for (let i = 0; i < 5; i++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(1.8, 7, 0.9), rimM); const a = i * 2 * Math.PI / 5;
-    sp.position.set(Math.sin(a) * 5, Math.cos(a) * 5, 0); sp.rotation.z = -a; face.add(sp); }
+  for (let i = 0; i < 10; i++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.9, 6.6, 0.9), rimM); const a = Math.floor(i / 2) * 2 * Math.PI / 5 + (i % 2 ? 0.17 : -0.17);
+    sp.position.set(Math.sin(a) * 5.2, Math.cos(a) * 5.2, 0); sp.rotation.z = -a; face.add(sp); }
   const barrel = new THREE.Mesh(new THREE.CircleGeometry(8.4, 32), dark); barrel.position.z = -Math.sign(z) * 0.5; if (z < 0) barrel.rotation.y = Math.PI; face.add(barrel);
 };
 wheel(FA, -30.2, 10.2); wheel(FA, 30.2, 10.2); wheel(RA, -30.2, 11.5); wheel(RA, 30.2, 11.5);
