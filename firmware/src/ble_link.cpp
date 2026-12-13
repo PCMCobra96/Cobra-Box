@@ -15,6 +15,7 @@
 #include "box.h"
 #include <NimBLEDevice.h>
 #include <NimBLEHIDDevice.h>
+#include <Preferences.h>
 
 bool relays_park_on();
 int relays_win_pct(int i);
@@ -322,6 +323,16 @@ void ble_begin() {
   NimBLEDevice::setSecurityAuth(true, true, true);         // bonding, MITM, secure connections
   NimBLEDevice::setSecurityPasskey(settings.passkey);
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);  // phone asks for the passkey
+  // Swap identity keys when pairing. iPhones change their Bluetooth address every few minutes; without the
+  // identity key the box can't tell it's the same phone, refuses the saved pairing, and iOS needs "Forget".
+  NimBLEDevice::setSecurityInitKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
+  NimBLEDevice::setSecurityRespKey(BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID);
+  {
+    // Pairings saved before this fix have no identity key and can never match again: clear them once.
+    Preferences bp; bp.begin("ble", false);
+    if (bp.getUChar("bondv", 0) < 2) { NimBLEDevice::deleteAllBonds(); bp.putUChar("bondv", 2); Serial.println("BLE: old pairings cleared (one time)"); }
+    bp.end();
+  }
 
   NimBLEServer* srv = NimBLEDevice::createServer();
   srv->setCallbacks(new ServerCB());

@@ -146,6 +146,12 @@ section{display:none} section.sel{display:block}
 .sheet .btns{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-top:16px}
 .sheet .btns button{min-height:64px;font-size:18px}
 .primary{background:var(--blue);border-color:var(--blue);color:#001}
+#errBtn{display:none;align-items:center;gap:4px;min-height:32px;padding:0 10px;border-radius:16px;border:1px solid #c0392b;background:rgba(192,57,43,.15);color:#ff6b5b;font-weight:700;font-size:13px}
+#errBtn.show{display:inline-flex}
+#errSheet{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 56px);max-height:60vh;overflow:auto;background:var(--card,#1a1f26);border:1px solid var(--line);border-radius:14px;padding:12px;z-index:11;display:none;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+#errSheet.show{display:block}
+#errSheet li{font-size:13px;padding:6px 0;border-bottom:1px solid var(--line);list-style:none}
+#errSheet li b{font-variant-numeric:tabular-nums;opacity:.7;font-weight:600;margin-right:6px}
 #toast{position:fixed;left:14px;right:14px;top:calc(env(safe-area-inset-top) + 8px);background:#232931;border:1px solid var(--line);border-radius:14px;padding:14px;font-weight:600;display:none;z-index:10}
 input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:12px;min-height:52px;padding:0 12px;width:100%}
 .irow{display:flex;gap:10px;margin-top:10px} .irow>*{flex:1}
@@ -210,6 +216,7 @@ body:not(.relays) .relayui{display:none!important}
 <body>
 <div class="top">
   <button class="conn" id="connect"><i></i><span id="connTxt">Connect</span></button>
+  <button id="errBtn" aria-label="Errors">⚠ <span id="errN">0</span></button>
   <div class="chips">
     <span class="chip" id="c-slot">Slot 0</span>
     <span class="chip" id="c-fan">Fan</span>
@@ -458,6 +465,7 @@ body:not(.relays) .relayui{display:none!important}
   <div class="prog" id="prog2"><div></div></div>
 </div>
 <div id="toast"></div>
+<div id="errSheet"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b>Errors</b><span><button id="errClear" style="min-height:36px">Clear</button> <button id="errClose" style="min-height:36px">Close</button></span></div><ul id="errList" style="margin:0;padding:0"></ul></div>
 <div id="cluster">
   <canvas id="clCv"></canvas>
   <button class="clb" id="clPrev" aria-label="Previous" onclick="cmd('media prev')"><svg viewBox="0 0 24 24"><path d="M19 20 9 12l10-8v16zM5 19V5"/></svg></button>
@@ -478,7 +486,17 @@ const $=id=>document.getElementById(id), val=id=>$(id).value.trim();
 const fmt=(v,d=0)=>v==null?'--':Number(v).toFixed(d);
 const sec=v=>v==null?'--':Number(v).toFixed(2)+' s';
 const errTxt=e=>(e&&(e.message||e.name))||String(e||'unknown error');
+// Problems (connection, data, commands the box refused) go to a small counter button instead of popping up.
+const errs=[];
+function err(t){ if(!t) return; const now=new Date(), last=errs[0];
+  if(last&&last.t===t){ last.n++; last.at=now; } else { errs.unshift({t,n:1,at:now}); if(errs.length>50) errs.pop(); }
+  const total=errs.reduce((a,e)=>a+e.n,0); $('errN').textContent=total>99?'99+':total; $('errBtn').classList.add('show');
+  if($('errSheet').classList.contains('show')) drawErrs(); }
+function drawErrs(){ $('errList').innerHTML=errs.map(e=>'<li><b>'+e.at.toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'})+'</b>'+e.t.replace(/[<&]/g,c=>c==='<'?'&lt;':'&amp;')+(e.n>1?' ×'+e.n:'')+'</li>').join('')||'<li>No errors</li>'; }
 const toast=t=>{if(!t)return;const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2600)};
+$('errBtn').onclick=()=>{ drawErrs(); $('errSheet').classList.toggle('show'); };
+$('errClose').onclick=()=>$('errSheet').classList.remove('show');
+$('errClear').onclick=()=>{ errs.length=0; $('errBtn').classList.remove('show'); $('errSheet').classList.remove('show'); };
 /* Downshift history: last 5 rev-match scores as green (75+), yellow (50-74) or red (under 50) circles */
 const DSH=[], dsCol=s=>s>=75?'g':s>=50?'y':'r';
 function dsAdd(d){ DSH.push({s:Math.round(d.ds),df:d.df,dt:d.dt,t:performance.now()}); if(DSH.length>5) DSH.shift();
@@ -514,7 +532,7 @@ $('connect').onclick=async()=>{
   if(!navigator.bluetooth){toast('Open this page in Bluefy to use Bluetooth');return}
   // A tap always opens the device picker (it must start inside the tap, before any wait), even while the
   // page is still retrying a remembered box in the background. That retry stops while the picker is up.
-  let pick; try{ pick=navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]}); }catch(e){ toast('Not connected: '+errTxt(e)); return; }
+  let pick; try{ pick=navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]}); }catch(e){ err('Not connected: '+errTxt(e)); return; }
   wantLink=false;
   try{
     const d=await pick;
@@ -523,7 +541,7 @@ $('connect').onclick=async()=>{
     setDev(d);
     localStorage.setItem('boxKnown','1');
     wantLink=true; await keepLinked(true);
-  }catch(e){ if(!cCmd){ $('connTxt').textContent='Connect'; toast('Not connected: '+errTxt(e)); } }
+  }catch(e){ if(!cCmd){ $('connTxt').textContent='Connect'; err('Not connected: '+errTxt(e)); } }
 };
 // Try until connected. Waits a little longer after each miss (0.5 s up to 4 s); gives up after ~2 min
 // (box off) and tries again when the page comes back to the front or on a tap.
@@ -533,7 +551,7 @@ async function keepLinked(loud){
     for(linkTries=0; wantLink&&!cCmd&&linkTries<40; linkTries++){
       $('connTxt').textContent=linkTries?'Connecting · '+(linkTries+1):'Connecting';
       try{ await link(); return; }
-      catch(e){ if(loud&&linkTries===0) toast('Trying again: '+errTxt(e)); try{dev.gatt.disconnect()}catch(_){}
+      catch(e){ if(loud&&linkTries===0) err('Connect try failed: '+errTxt(e)); try{dev.gatt.disconnect()}catch(_){}
                 if(document.hidden) break; await sleep(Math.min(4000,500+linkTries*500)); }
     }
     if(!cCmd) $('connTxt').textContent='Connect';
@@ -570,7 +588,7 @@ autoLink();
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&!cCmd) autoLink(); });
 const liveSt={n:0,bad:0,err:'',ch:null,t:0,poll:0};
 // Debug: show how many live messages arrived right in the status pill (page v4).
-setInterval(()=>{ if(cCmd&&document.body.classList.contains('on')) $('connTxt').textContent='Connected'+(liveSt.n&&lastA.oh!=null?' · PCM '+lastA.oh+'/s':' · '+liveSt.n)+(lastA.qh===2?' · QH log':lastA.qh===1?' · QH':'')+(liveSt.bad?' · err '+liveSt.bad+' '+liveSt.err.slice(0,30):'')+(liveSt.poll?' · rd':''); },1000);
+setInterval(()=>{ if(cCmd&&document.body.classList.contains('on')) $('connTxt').textContent='Connected'+(liveSt.n&&lastA.oh!=null?' · PCM '+lastA.oh+'/s':' · '+liveSt.n)+(lastA.qh===2?' · QH log':lastA.qh===1?' · QH':'')+(liveSt.poll?' · rd':''); },1000);
 function onLiveRaw(v){
   try{ const u=v instanceof DataView?new Uint8Array(v.buffer,v.byteOffset,v.byteLength):new Uint8Array(v);
        liveSt.n++; onLivePiece(new TextDecoder().decode(u)); }
@@ -579,13 +597,13 @@ function onLiveRaw(v){
 function liveCheck(){
   if(!cCmd) return;
   if(liveSt.n===0 && !liveSt.poll){
-    toast('No live data yet, reading it directly');
+    err('No live data yet, reading it directly');
     liveSt.poll=setInterval(async()=>{ if(!cCmd||!liveSt.ch){clearInterval(liveSt.poll);liveSt.poll=0;return}
       try{ onLiveRaw(await liveSt.ch.readValue()); }catch(e){ liveSt.bad++; liveSt.err=errTxt(e); } },250);
     liveSt.t=setTimeout(liveCheck,4000); return;
   }
-  if(liveSt.bad) toast('Data: '+liveSt.n+' ok, '+liveSt.bad+' bad: '+liveSt.err);
-  else if(liveSt.n===0) toast('Still no live data from the box');
+  if(liveSt.bad) err('Data: '+liveSt.n+' ok, '+liveSt.bad+' bad: '+liveSt.err);
+  else if(liveSt.n===0) err('Still no live data from the box');
 }
 async function onDrop(){
   document.body.classList.remove('on'); cCmd=null; $('connTxt').textContent='Reconnecting';
@@ -594,7 +612,7 @@ async function onDrop(){
 }
 function cmd(t){
   if(!cCmd){toast('Not connected');return Promise.resolve()}
-  writing=writing.then(()=>cCmd.writeValue(new TextEncoder().encode(t))).catch(e=>toast('Send failed: '+errTxt(e)));
+  writing=writing.then(()=>cCmd.writeValue(new TextEncoder().encode(t))).catch(e=>err('Send failed: '+errTxt(e)));
   return writing;
 }
 
@@ -1262,7 +1280,7 @@ function onEvt(t){
   else if(t.startsWith('dtc:')) showDtc(t.slice(4));
   else if(t.startsWith('mark:')) toast('Mark '+t.slice(5));
   else if(t.startsWith('msg:')) toast(t.slice(4));
-  else if(t.startsWith('err:')) toast('Could not: '+t.slice(4));
+  else if(t.startsWith('err:')) err('Box could not: '+t.slice(4));
 }
 function getFile(name,bytes,bar){ file={name,bytes,got:0,parts:[],bar}; $(bar).style.display='block'; $(bar).firstElementChild.style.width='3%'; cmd('get '+name); }
 function onChunk(dv){
