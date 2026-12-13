@@ -101,7 +101,9 @@ void analog_loop() {
       break;
     }
     case ADC_CH_VBAT:
+      // Nothing on the key-on input (box on USB at the bench) floats to a fake ~20 V: no car reads over 17 V.
       live.vbat = raw * DIV_VBAT;
+      if (live.vbat > 17.0f) live.vbat = NAN;
       break;
   }
   ch = (ch + 1) % 4;
