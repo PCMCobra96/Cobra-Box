@@ -249,7 +249,7 @@ void send_frame(int frame) {
         ",\"obd\":" + String(live.obd_ok_ms && millis() - live.obd_ok_ms < 2000 ? 1 : 0) +
         // oh: PCM readings per second, om: 0 polling / 1 streaming, qh: QuarterHorse 0 none / 1 connected / 2 logging, qn: samples in its log
         ",\"oh\":" + String(live.obd_hz) + ",\"om\":" + String(obd_mode()) + ",\"qh\":" + String(qh_logging() ? 2 : (live.qh_ms && millis() - live.qh_ms < 2000) ? 1 : 0) +
-        ",\"qn\":" + String(live.qh_samples) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + "}";
+        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + "}";
   } else {
     s = "{\"f\":\"B\",\"mpg\":" + n(live.mpg_inst, 1) + ",\"trip\":" + n(live.mpg_trip, 1) + ",\"mi\":" + n(live.trip_miles, 1) +
         ",\"gal\":" + n(live.fuel_gal, 1) + ",\"fv\":" + n(live.fuel_v, 2) + ",\"vb\":" + n(live.vbat, 1) +

@@ -307,10 +307,11 @@ void qh_loop() {
   Sample s;
   while (xQueueReceive(q_samples, &s, 0) == pdTRUE) {
     const Blk* b = blocks;
-    int pr = pos_of(b, 0x1302), ps = pos_of(b, 0x1205), pk = pos_of(b, 0x13FC);
+    int pr = pos_of(b, 0x1302), ps = pos_of(b, 0x1205), pk = pos_of(b, 0x13FC), pw = pos_of(b, 0xC1A4);
     if (pr >= 0) live.rpm = (s.d[pr] | (s.d[pr + 1] << 8)) / 4.0f;
     if (ps >= 0) live.mph = s.d[ps] * 0.5f;
     if (pk >= 0) { live.knock_all = s.d[pk]; live.knock_ctl = s.d[pk + 1]; }
+    if (pw >= 0) { float v = (s.d[pw] | (s.d[pw + 1] << 8)) / 12800.0f; live.wb_pcm_v = v; wb_from_pcm(v, 2); }   // IEGR = wideband
     live.qh_ms = millis(); last_sample_ms = s.ms;
     if (logging && log_blocks == b) {
       if (!log_t0) log_t0 = s.ms;

@@ -26,6 +26,7 @@ float smooth_fuel = NAN;
 const uint16_t MUX[4] = {ADS1X15_REG_CONFIG_MUX_SINGLE_0, ADS1X15_REG_CONFIG_MUX_SINGLE_1,
                          ADS1X15_REG_CONFIG_MUX_SINGLE_2, ADS1X15_REG_CONFIG_MUX_SINGLE_3};
 bool busy = false, busy2 = false;
+int ch2 = ADC2_CH_FUELP, n2 = 0;
 }
 
 void analog_begin() {
@@ -43,14 +44,21 @@ void analog_loop() {
   uint32_t now = millis();
   // Fuel pressure: 40 readings a second, light smoothing (about 0.1 s) so pump pulsing doesn't hide a real drop.
   if (ok2) {
-    if (!busy2 && now - last2_ms >= 25) { last2_ms = now; ads2.startADCReading(MUX[ADC2_CH_FUELP], false); busy2 = true; }
+    // A0 fuel pressure 40 times a second; every 20th reading is A1 (5 V rail) instead.
+    if (!busy2 && now - last2_ms >= 25) {
+      last2_ms = now; ch2 = (++n2 % 20 == 0) ? ADC2_CH_5V : ADC2_CH_FUELP;
+      ads2.startADCReading(MUX[ch2], false); busy2 = true;
+    }
     else if (busy2 && now - last2_ms > 50) busy2 = false;
     else if (busy2 && ads2.conversionComplete()) {
       busy2 = false;
       float v = ads2.computeVolts(ads2.getLastConversionResults()) * DIV_SIGNAL;
-      if (v < 0.3f || v > 4.9f) live.fuel_psi = NAN;    // unplugged or shorted
+      if (ch2 == ADC2_CH_5V) live.v5 = v;
+      else if (v < 0.3f || v > 4.9f) live.fuel_psi = NAN;    // unplugged or shorted
       else {
-        float p = max(0.0f, (v - 0.5f) * FUELP_PSI_PER_V);
+        // Ratiometric sender: 10-90 % of its supply = 0-100 psi. Assume 5.0 V if the rail reading looks wrong.
+        float vs = (live.v5 >= 4.5f && live.v5 <= 5.5f) ? live.v5 : 5.0f;
+        float p = max(0.0f, (v / vs - 0.1f) / 0.8f * 100.0f);
         live.fuel_psi = isnan(live.fuel_psi) ? p : live.fuel_psi + 0.25f * (p - live.fuel_psi);
       }
     }
@@ -79,8 +87,11 @@ void analog_loop() {
     case ADC_CH_WB: {
       float v = raw * DIV_SIGNAL;
       live.wb_v = v;
+      // The PCM's own wideband reading (QH or OBD) wins while it's fresh; the box's tap is the fallback.
+      if (live.afr_pcm_ms && now - live.afr_pcm_ms < 600) break;
       float lam = settings.wb_slope * v + settings.wb_offset;
       live.afr = (v > 0.2f && v < 4.9f) ? lam * STOICH_AFR : NAN;
+      live.afr_src = 0;
       break;
     }
     case ADC_CH_VBAT:
@@ -88,4 +99,11 @@ void analog_loop() {
       break;
   }
   ch = (ch + 1) % 4;
+}
+
+void wb_from_pcm(float v, int src) {
+  if (v < 0.2f || v > 4.9f) return;          // not a live wideband signal: leave it to the box's own tap
+  if (src < live.afr_src && live.afr_pcm_ms && millis() - live.afr_pcm_ms < 600) return;   // QH beats OBD
+  live.afr = (settings.wb_slope * v + settings.wb_offset) * STOICH_AFR;
+  live.afr_src = src; live.afr_pcm_ms = millis();
 }

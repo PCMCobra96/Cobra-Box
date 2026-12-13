@@ -188,13 +188,22 @@ input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var
   body.clview #cluster{display:block}
   body.clview #sl, body.clview #slFlash{display:none}
 }
+
+/* '90s SVT look (Setup > Drive screen style): white-faced tach with a red needle, red italic labels, brushed cards */
+#svtCv{display:none;width:100%;height:250px}
+body.svt #tab-drive .hero .row{display:none} body.svt #svtCv{display:block} body.svt #tab-drive .hero{padding:6px 6px 4px}
+body.svt .card{background:linear-gradient(180deg,#1b1d21,#111215);border:1px solid #2b2e34;border-top:2px solid #6f747c;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+body.svt .lbl{color:#e3262c;font-style:italic;font-weight:800;letter-spacing:.09em}
+body.svt .num,body.svt .v{font-style:italic}
+body.svt nav button.sel{color:#ff3b30}
+body:not(.relays) .relayui{display:none!important}
 </style>
 </head>
 <body>
 <div class="top">
   <button class="conn" id="connect"><i></i><span id="connTxt">Connect</span></button>
   <div class="chips">
-    <span class="chip show" id="c-slot">Slot 0</span>
+    <span class="chip" id="c-slot">Slot 0</span>
     <span class="chip" id="c-fan">Fan</span>
     <span class="chip" id="c-ac">A/C</span>
     <span class="chip" id="c-park">Lights</span>
@@ -208,6 +217,7 @@ input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var
 <section id="tab-drive" class="sel stack">
   <div class="card hero">
     <div class="bar" id="bar"></div>
+    <canvas id="svtCv"></canvas>
     <div class="row">
       <div><div class="lbl">MPH</div><div class="num" id="mph">--</div></div>
       <div class="rpmbox"><div class="adv" id="adv"></div><br><div class="gear" id="gear">N</div><div class="num" id="rpm">--</div><div class="lbl">RPM</div></div>
@@ -216,8 +226,8 @@ input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var
     <div class="g2 tiles">
       <div class="card tile" onclick="show('fuel')"><div class="lbl">MPG</div><div class="v num" id="mpg">--</div><div class="sub">trip <b id="trip">--</b> · <b id="tcost">$--</b></div></div>
       <div class="card tile" onclick="show('fuel')"><div class="lbl">Fuel</div><div class="v num"><span id="gal">--</span><small>gal</small></div><div class="sub"><b id="range">--</b> mi left</div></div>
-      <div class="card tile"><div class="lbl">Oil</div><div class="v num"><span id="oil">--</span><small>psi</small></div><div class="sub">fuel <b id="fp">--</b> psi</div></div>
-      <div class="card tile"><div class="lbl">Air / fuel</div><div class="v num" id="afr">--</div></div>
+      <div class="card tile"><div class="lbl">Oil</div><div class="v num"><span id="oil">--</span><small>psi</small></div><div class="sub" id="fpSub">fuel <b id="fp">--</b> psi</div></div>
+      <div class="card tile"><div class="lbl">Air / fuel</div><div class="v num" id="afr">--</div><div class="sub" id="afrSrc"></div></div>
       <div class="card tile imrc" id="imrcTile"><div class="lbl">IMRC plates</div>
         <div class="irw"><span class="v" id="imrcState">--</span><span class="num" id="imrcV"></span></div>
         <div class="sub" id="imrcSub">Read from the PCM over OBD</div></div>
@@ -317,12 +327,12 @@ input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var
 <section id="tab-car" class="stack">
   <div class="card car3d"><div class="lbl">Your car <span class="sub" id="c3src" style="text-transform:none;letter-spacing:0"></span></div>
     <div id="c3wrap"><canvas id="c3"></canvas><div id="c3msg" class="sub">Loading the 3D view…</div></div>
-    <div class="c3st"><span id="c3eng">Engine off</span><span id="c3lt">Lights off</span><span id="c3wl">Driver window up</span><span id="c3wr">Passenger window up</span></div>
+    <div class="c3st"><span id="c3eng">Engine off</span><span id="c3lt">Lights off</span><span id="c3wl" class="relayui">Driver window up</span><span id="c3wr" class="relayui">Passenger window up</span></div>
     <label class="c3paint sub">Paint <input type="color" id="c3color" value="#8a9099"></label>
   </div>
-  <div class="g2 big2"><button onclick="cmd('lock')">Lock</button><button onclick="cmd('unlock')">Unlock</button></div>
-  <div class="g2 big2"><button onclick="cmd('trunk')">Trunk</button><button class="toggle" id="parkBtn">Parking lights</button></div>
-  <div class="card"><div class="lbl">Windows: hold to move</div>
+  <div class="relayui g2 big2"><button onclick="cmd('lock')">Lock</button><button onclick="cmd('unlock')">Unlock</button></div>
+  <div class="relayui g2 big2"><button onclick="cmd('trunk')">Trunk</button><button class="toggle" id="parkBtn">Parking lights</button></div>
+  <div class="relayui card"><div class="lbl">Windows: hold to move</div>
     <div class="g2 big2" style="margin-top:10px"><button class="hold" data-win="win L up">Driver ▲</button><button class="hold" data-win="win R up">Passenger ▲</button></div>
     <div class="g2 big2" style="margin-top:12px"><button class="hold" data-win="win L down">Driver ▼</button><button class="hold" data-win="win R down">Passenger ▼</button></div>
     <p class="sub" style="margin:10px 0 0">Windows stop the moment you let go and never run more than 6 seconds. Trunk only opens under 3 mph.</p></div>
@@ -353,6 +363,12 @@ input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var
     <div class="irow"><input id="oilInt" type="number" inputmode="numeric" placeholder="Every 2000 mi"><button onclick="oilInt()">Save</button></div>
     <div class="irow"><button class="primary" onclick="oilDone()">I just changed the oil</button></div>
     <p class="sub" style="margin:8px 0 0">Set the odometer once to match the dash. The box counts miles from then on and reminds you when an oil change is due.</p></div>
+  <div class="card"><div class="lbl">Body relay board</div>
+    <div class="irow"><button class="toggle" id="relBtn" onclick="relToggle()">Not installed</button></div>
+    <p class="sub" style="margin:8px 0 0">Shows the lock, trunk, parking light and window buttons on the Car tab. Leave it off unless the relay board is wired in.</p></div>
+  <div class="card"><div class="lbl">Drive screen style</div>
+    <div class="irow"><button class="toggle" id="svtBtn" onclick="svtToggle()">SVT</button></div>
+    <p class="sub" style="margin:8px 0 0">SVT: '96 Cobra-style white tach with a red needle and red italic labels. Tap for the plain modern look.</p></div>
   <div class="card"><div class="lbl">Cluster view when sideways</div>
     <div class="irow"><button class="toggle" id="clBtn" onclick="clToggle()">On</button></div>
     <p class="sub" style="margin:8px 0 0">Turn the phone sideways on the Drive tab for Cobra-style gauges. Tap Tabs in the corner to get the normal screen back until you turn the phone again.</p></div>
@@ -530,7 +546,7 @@ autoLink();
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&!cCmd) autoLink(); });
 const liveSt={n:0,bad:0,err:'',ch:null,t:0,poll:0};
 // Debug: show how many live messages arrived right in the status pill (page v4).
-setInterval(()=>{ if(cCmd&&document.body.classList.contains('on')) $('connTxt').textContent='Connected · '+liveSt.n+(lastA.oh!=null?' · PCM '+lastA.oh+'/s'+(lastA.om?' stream':''):'')+(lastA.qh===2?' · QH log':lastA.qh===1?' · QH':'')+(liveSt.bad?' · err '+liveSt.bad+' '+liveSt.err.slice(0,30):'')+(liveSt.poll?' · rd':''); },1000);
+setInterval(()=>{ if(cCmd&&document.body.classList.contains('on')) $('connTxt').textContent='Connected'+(liveSt.n&&lastA.oh!=null?' · PCM '+lastA.oh+'/s':' · '+liveSt.n)+(lastA.qh===2?' · QH log':lastA.qh===1?' · QH':'')+(liveSt.bad?' · err '+liveSt.bad+' '+liveSt.err.slice(0,30):'')+(liveSt.poll?' · rd':''); },1000);
 function onLiveRaw(v){
   try{ const u=v instanceof DataView?new Uint8Array(v.buffer,v.byteOffset,v.byteLength):new Uint8Array(v);
        liveSt.n++; onLivePiece(new TextDecoder().decode(u)); }
@@ -580,7 +596,8 @@ function onLive(txt){
     if(eg&&gg&&eg!==gg) ad.textContent=(eg>gg?'▲ ':'▼ ')+eg+' for MPG';
     const p=Math.min(1,Math.max(0,((d.rpm||0)-3000)/(RPM_SHIFT-3000)));
     const b=$('bar'); b.style.width=(p*100)+'%'; b.style.background=p>.92?'var(--red)':p>.7?'var(--amber)':'var(--green)';
-    $('afr').textContent=fmt(d.afr,1); $('oil').textContent=fmt(d.oil); $('fp').textContent=fmt(d.fp);
+    $('afr').textContent=fmt(d.afr,1); $('oil').textContent=fmt(d.oil); $('fp').textContent=fmt(d.fp); $('fpSub').style.display=d.fp==null?'none':'';
+    $('afrSrc').textContent=d.afr==null?'':['box tap','from the PCM','from the QuarterHorse'][d.as||0]||'';
     $('spk').textContent=fmt(d.spk,1); $('ect').textContent=fmt(d.ect); $('iat').textContent=fmt(d.iat);
     if(runOpen&&lastC&&lastC.rs===1) $('rSub').textContent=d.rpm?`Launch RPM ${fmt(d.rpm)}`:'';
   }else if(d.f==='B'){
@@ -607,7 +624,7 @@ function onLive(txt){
   else if(d.f==='C'){ onRun(d); }
   else if(d.f==='D'){
     onAlerts(d.al||0); onImrc(d);
-    $('c-slot').textContent='Slot '+d.slot;
+    $('c-slot').textContent='Slot '+d.slot; $('c-slot').classList.toggle('show',!!d.slot);   // only once an F3 slot is set
     if(d.pn){ $('pn').textContent='#'+d.pn+' · '+fmt(d.ps,1)+' s';
       $('pr').textContent=fmt(d.r0)+' to '+fmt(d.r1); $('pa').textContent=fmt(d.a0,1)+' to '+fmt(d.a1,1);
       $('psp').textContent=fmt(d.s0,1)+'° to '+fmt(d.s1,1)+'°'; $('pi').textContent=fmt(d.ih)+' °F'; $('po').textContent=fmt(d.ol)+' psi'; $('pf').textContent=d.f0==null?'--':fmt(d.f0)+' to '+fmt(d.f1)+' psi'; }
@@ -971,14 +988,73 @@ function glFrame(now){
     g.s+= (target-g.s)*Math.min(1,dt/70);
     const v=Math.max(0,g.s), el=$(k);
     el.textContent=k==='rpm'?Number(Math.round(v/10)*10).toLocaleString('en-US',{maximumFractionDigits:0}):fmt(v); }
-  requestAnimationFrame(glFrame); }
+  requestAnimationFrame(glFrame);
+/* '96 Cobra-style tach on the upright Drive screen (canvas), fed by the same glide values as the numbers */
+let svtOn=localStorage.getItem('svt')!=='off';
+function svtApply(){ document.body.classList.toggle('svt',svtOn); $('svtBtn').textContent=svtOn?'SVT':'Modern'; $('svtBtn').classList.toggle('lit',svtOn); }
+let relOn=localStorage.getItem('relays')==='on';
+function relApply(){ document.body.classList.toggle('relays',relOn); $('relBtn').textContent=relOn?'Installed':'Not installed'; $('relBtn').classList.toggle('lit',relOn); }
+function relToggle(){ relOn=!relOn; localStorage.setItem('relays',relOn?'on':'off'); relApply(); }
+relApply();
+function svtToggle(){ svtOn=!svtOn; localStorage.setItem('svt',svtOn?'on':'off'); svtApply(); }
+svtApply();
+function svtDraw(){
+  requestAnimationFrame(svtDraw);
+  const cv=$('svtCv'); if(!svtOn||!cv.offsetParent) return;
+  const dpr=Math.min(3,devicePixelRatio||1), W=cv.clientWidth, H=cv.clientHeight;
+  if(cv.width!==Math.round(W*dpr)){ cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); }
+  const c=cv.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,W,H);
+  const R=Math.min(H*0.47,W*0.44), cx=W*0.5, cy=H*0.5, A0=Math.PI*0.75, A1=Math.PI*2.25, MAX=8000;
+  const ang=v=>A0+(A1-A0)*Math.min(1,Math.max(0,v/MAX));
+  // chrome bezel + white face
+  let g=c.createLinearGradient(0,cy-R-8,0,cy+R+8); g.addColorStop(0,'#f2f3f5'); g.addColorStop(.5,'#7d828a'); g.addColorStop(1,'#d9dbdf');
+  c.beginPath(); c.arc(cx,cy,R+7,0,2*Math.PI); c.fillStyle=g; c.fill();
+  g=c.createRadialGradient(cx,cy-R*.3,R*.1,cx,cy,R); g.addColorStop(0,'#ffffff'); g.addColorStop(1,'#e3e5e8');
+  c.beginPath(); c.arc(cx,cy,R,0,2*Math.PI); c.fillStyle=g; c.fill();
+  // red line band 6,500-8,000
+  c.beginPath(); c.arc(cx,cy,R*0.9,ang(6500),ang(MAX)); c.lineWidth=R*0.07; c.strokeStyle='#d81e24'; c.stroke();
+  // ticks + italic numerals
+  c.strokeStyle='#111'; c.fillStyle='#111';
+  for(let v=0;v<=MAX;v+=250){ const a=ang(v), big=v%1000===0, mid=v%500===0, r1=R*0.94, r0=R*(big?0.8:mid?0.85:0.89);
+    c.beginPath(); c.moveTo(cx+Math.cos(a)*r0,cy+Math.sin(a)*r0); c.lineTo(cx+Math.cos(a)*r1,cy+Math.sin(a)*r1);
+    c.lineWidth=big?3:mid?2:1; c.strokeStyle=v>=6500?'#c4161c':'#111'; c.stroke();
+    if(big){ c.font=`italic 800 ${Math.round(R*0.19)}px -apple-system,system-ui,sans-serif`; c.textAlign='center'; c.textBaseline='middle'; c.fillStyle=v>=7000?'#c4161c':'#111';
+      c.fillText(String(v/1000),cx+Math.cos(a)*R*0.66,cy+Math.sin(a)*R*0.66); } }
+  c.font=`italic 600 ${Math.round(R*0.07)}px -apple-system,system-ui,sans-serif`; c.fillStyle='#333'; c.fillText('RPM x 1000',cx,cy-R*0.16);
+  // red italic SVT logo
+  c.save(); c.translate(cx,cy-R*0.36); c.transform(1,0,-0.22,1,0,0); c.font=`900 ${Math.round(R*0.2)}px -apple-system,system-ui,sans-serif`;
+  c.fillStyle='#d81e24'; c.strokeStyle='#5a0000'; c.lineWidth=1; c.fillText('SVT',0,0); c.strokeText('SVT',0,0); c.restore();
+  // speed LCD (orange on black) + gear box
+  const mph=GL.mph.s==null?null:Math.max(0,GL.mph.s), rpm=GL.rpm.s==null?0:Math.max(0,GL.rpm.s);
+  const lw=R*0.56, lh=R*0.24, lx=cx-R*0.42, ly=cy+R*0.4;
+  c.fillStyle='#0b0b0b'; c.fillRect(lx,ly,lw,lh); c.strokeStyle='#555'; c.lineWidth=1.5; c.strokeRect(lx,ly,lw,lh);
+  c.font=`italic 700 ${Math.round(lh*0.78)}px ui-monospace,Menlo,monospace`; c.fillStyle='#ff9d1c'; c.textAlign='center';
+  c.fillText(mph==null?'--':String(Math.round(mph)),lx+lw*0.4,ly+lh*0.55);
+  c.font=`italic 700 ${Math.round(lh*0.3)}px -apple-system,system-ui,sans-serif`; c.fillText('MPH',lx+lw*0.84,ly+lh*0.7);
+  const gear=$('gear').textContent||'N', gs=R*0.26, gx=cx+R*0.33, gy=ly+lh/2;
+  c.fillStyle='#0b0b0b'; c.fillRect(gx-gs/2,gy-gs/2,gs,gs); c.strokeStyle='#555'; c.strokeRect(gx-gs/2,gy-gs/2,gs,gs);
+  c.font=`italic 800 ${Math.round(gs*0.72)}px ui-monospace,Menlo,monospace`; c.fillStyle='#ff9d1c'; c.fillText(gear,gx,gy+gs*0.04);
+  // digital rpm under the dial, left
+  c.font=`italic 700 ${Math.round(R*0.11)}px -apple-system,system-ui,sans-serif`; c.fillStyle='#222'; c.fillText((Math.round(rpm/10)*10).toLocaleString('en-US'),cx,cy+R*0.2);
+  // needle
+  const a=ang(rpm); c.save(); c.shadowColor='rgba(0,0,0,.35)'; c.shadowBlur=4; c.shadowOffsetY=2;
+  c.beginPath(); c.moveTo(cx+Math.cos(a+Math.PI/2)*R*0.035,cy+Math.sin(a+Math.PI/2)*R*0.035); c.lineTo(cx+Math.cos(a)*R*0.9,cy+Math.sin(a)*R*0.9);
+  c.lineTo(cx+Math.cos(a-Math.PI/2)*R*0.035,cy+Math.sin(a-Math.PI/2)*R*0.035); c.lineTo(cx-Math.cos(a)*R*0.15,cy-Math.sin(a)*R*0.15); c.closePath();
+  c.fillStyle='#e01b22'; c.fill(); c.restore();
+  g=c.createRadialGradient(cx-R*.03,cy-R*.03,1,cx,cy,R*0.12); g.addColorStop(0,'#555'); g.addColorStop(1,'#050505');
+  c.beginPath(); c.arc(cx,cy,R*0.11,0,2*Math.PI); c.fillStyle=g; c.fill();
+  // MPG tip under the gear box
+  const adv=$('adv'); if(adv.classList.contains('show')){ c.font=`italic 700 ${Math.round(R*0.085)}px -apple-system,system-ui,sans-serif`; c.fillStyle=adv.classList.contains('down')?'#ffb224':'#2fbf71'; c.fillText(adv.textContent,cx,cy+R*0.78); }
+}
+requestAnimationFrame(svtDraw);
+ }
 requestAnimationFrame(glFrame);
 let lastMph=null, boxG=0, gOpen=false, gTrail=[], gMax={a:0,b:0,l:0}, gNow={x:null,y:null};
 function onG(d){
   if(d.r!=null) slFeed(d.r);
   if(d.gp!=null){
     $('sGps').textContent=d.gp===2?d.gs+' satellites, locked':d.gp===1?'searching ('+d.gs+' satellites)':'not found';
-    $('sClu').textContent=d.cl===1?'pressed':d.cl===0?'released':'learning';
+    $('sClu').textContent=d.cl===1?'pressed':d.cl===0?'released':'not installed';
     $('sImu').textContent=d.i===2?'ready':d.i===1?'learning forward':'not found';
     const tail=' Every run, shift and pull is also saved on the box.';
     $('timedBy').textContent=d.ts===2?`Timed by GPS (${d.gs} satellites, 20 speed readings a second): within about ±0.05 s.`+tail
@@ -1146,7 +1222,7 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) wake(); 
 <script type="module">
 /* 3D car view on the Car tab. Shows what the box knows: engine running (body idles with a light shake,
    rocks once at start-up), parking lights, how far each window is down, and body lean from the G meter.
-   The car is a stand-in model built here (1996 coupe proportions, inches) until the owner's photo scan
+   The car is a 1996 Mustang Cobra coupe built here (SN95 proportions in inches) until the owner's photo scan
    (car.glb) replaces the body. Window positions come from the box ("wl"/"wr", 0-100 % down); without
    them the page estimates from how long the window buttons were held (WIN_TRAVEL_S end to end). */
 import * as THREE from 'three';
@@ -1174,8 +1250,8 @@ scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x202020, 1.1));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(120, 260, 160); scene.add(sun);
 
 /* ---------- materials ---------- */
-let paintHex = localStorage.getItem('carPaint') || '#8a9099';
-const paint = new THREE.MeshPhysicalMaterial({color: paintHex, metalness: 0.5, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08});
+let paintHex = localStorage.getItem('carPaint') || '#a3141c';   // '96 Cobra Laser Red until set
+const paint = new THREE.MeshPhysicalMaterial({side: THREE.DoubleSide, color: paintHex, metalness: 0.5, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08});
 const dark = new THREE.MeshStandardMaterial({color: 0x0a0b0d, roughness: 0.15, metalness: 0.6});         // fixed glass, openings
 const trim = new THREE.MeshStandardMaterial({color: 0x111214, roughness: 0.7});
 const seatM = new THREE.MeshStandardMaterial({color: 0x6a5f55, roughness: 0.9});
@@ -1188,7 +1264,7 @@ const glassM = new THREE.MeshPhysicalMaterial({color: 0x4a6a8a, metalness: 0.6, 
 const lamp = (c, e) => new THREE.MeshStandardMaterial({color: c, emissive: e, emissiveIntensity: 0, roughness: 0.2, metalness: 0.3});
 const headM = lamp(0xd7dde4, 0xfff4dc), parkM = lamp(0xd99a2b, 0xffa020), tailM = lamp(0x5a0a0a, 0xff1a10);
 
-/* ---------- stand-in body (x = forward, y = up, z = passenger side; front axle 34 in behind the bumper) ---------- */
+/* ---------- body (x = forward, y = up, z = passenger side; front axle 34 in behind the bumper) ---------- */
 const L = 182, WB = 101.3, FA = 34, RA = FA + WB, TR = 12.9, X = x => L / 2 - x;   // X(): inches from front bumper -> scene x
 const car = new THREE.Group(), body = new THREE.Group(); car.add(body); scene.add(car);
 function arc(pts, cx, r, y0, from, to) {                         // wheel arch along the rocker line, front to back
@@ -1202,22 +1278,40 @@ function prism(pts, width, bevel, mats, holes) {
   g.translate(0, 0, -(width - 2 * bevel) / 2);
   return new THREE.Mesh(g, mats);
 }
-{ // lower body: bumper, hood, doors, decklid, arches
-  const r = 14.2, y0 = 7, half = Math.sqrt(r * r - (y0 - TR) ** 2), p = [];
-  p.push([180, 12], [182, 24], [181, 34], [176, 37], [150, 36.2], [100, 35.4], [66, 33.4], [30, 30.2], [6, 27.4], [1.5, 23.5], [0, 17], [2, 10], [6, 7.5],
-    [FA - half, y0]);
-  arc(p, FA, r, y0, FA - half, FA + half);
-  p.push([FA + half, y0], [RA - half, y0]);
-  arc(p, RA, r, y0, RA - half, RA + half);
-  p.push([RA + half, y0], [176, 8.5]);
-  body.add(prism(p, 72, 2.4, paint));
+/* Lofted SN95 body: rounded cross-sections (superellipses) along the car, from side-profile and plan-width
+   curves in inches, so the panels are smooth and rounded instead of flat slabs. */
+const lerpT = (t, pts) => { if (t <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) { const [a, va] = pts[i - 1], [b, vb] = pts[i]; const u = (t - a) / (b - a); return va + (vb - va) * (u * u * (3 - 2 * u)); } return pts[pts.length - 1][1]; };
+function loft(x0, x1, step, sec, mat, nT = 40) {
+  const xs = []; for (let x = x0; x < x1; x += step) xs.push(x); xs.push(x1);
+  const pos = [], idx = [];
+  xs.forEach(x => { const c = sec(x);
+    for (let j = 0; j < nT; j++) { const a = j / nT * 2 * Math.PI, ca = Math.cos(a), sa = Math.sin(a), e = 2 / c.n;
+      const yy = Math.sign(sa) * Math.pow(Math.abs(sa), e), zz = Math.sign(ca) * Math.pow(Math.abs(ca), e);
+      const k = yy > 0 ? 1 + (c.tw / c.hw - 1) * yy : 1;
+      pos.push(X(x), c.cy + yy * c.hy, zz * c.hw * k); } });
+  const n = xs.length;
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < nT; j++) { const a = i * nT + j, b = i * nT + (j + 1) % nT, c2 = a + nT, d = b + nT; idx.push(a, b, c2, b, d, c2); }
+  [0, n - 1].forEach((i, e) => { const ci = pos.length / 3, c = sec(xs[i]); pos.push(X(xs[i]), c.cy, 0);
+    for (let j = 0; j < nT; j++) { const a = i * nT + j, b = i * nT + (j + 1) % nT; if (e) idx.push(ci, b, a); else idx.push(ci, a, b); } });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat); body.add(m); return m;
 }
-const winHole = [[77, 37.6], [96.5, 48.2], [126, 48.6], [143, 38.6]];
-{ // greenhouse: pillars + roof; the walls group (windshield, backlight, window openings) is dark glass
-  const gh = prism([[63, 34], [95, 51], [129, 51.6], [160, 36], [160, 34]], 60, 3, [paint, dark], [winHole]);
-  body.add(gh);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(31, 1.2, 52), paint); roof.position.set(X(112), 54.4, 0); roof.rotation.z = 0.02; body.add(roof);
-}
+const AR = 14.6;                                                    // wheel arch radius
+const TOP = [[0, 17], [1.5, 22], [5, 25.6], [14, 27.6], [40, 30.4], [66, 33.4], [100, 35.2], [150, 36.6], [168, 37.6], [178, 37.2], [181.3, 35.6], [182, 32.5]];
+const HW = [[0, 25], [3, 31], [10, 34.5], [26, 36.2], [150, 36.4], [168, 35.6], [178, 33.5], [182, 30]];
+const bottom = x => { for (const c of [FA, RA]) { const d = Math.abs(x - c); if (d < AR) return Math.max(7.5, TR + Math.sqrt(AR * AR - d * d) * 0.98); }
+  return lerpT(x, [[0, 10], [5, 7.2], [170, 7.2], [178, 8.5], [182, 12]]); };
+loft(0, 182, 1, x => { const t = lerpT(x, TOP), b = bottom(x), hw = lerpT(x, HW);
+  return {cy: (t + b) / 2, hy: (t - b) / 2, hw, tw: hw * 0.86, n: 3.4}; }, paint);
+// greenhouse: windshield from the cowl, roof 95-127, long backlight down to the decklid; tumblehome toward the roof
+const BELT = x => lerpT(x, TOP);
+loft(62, 163, 1, x => { const base = BELT(x) - 1.5, top = lerpT(x, [[62, BELT(62) - 1.4], [95, 52.6], [111, 53.4], [127, 52.6], [163, BELT(163) - 1.3]]);
+  const hw = lerpT(x, [[62, 29], [95, 29.2], [127, 29], [163, 28]]);
+  return {cy: base, hy: Math.max(0.2, top - base), hw, tw: hw * 0.8, n: 2.8}; }, dark);
+// body-colour roof skin and B-pillars over the dark glass
+loft(93, 129, 1, x => { const top = lerpT(x, [[93, 52.2], [111, 53.6], [129, 52.2]]); return {cy: top - 0.9, hy: 1.1, hw: 25.3, tw: 22.5, n: 4}; }, paint);
+const winHole = [[77, 37.6], [96.5, 48.2], [119, 48.8], [121.5, 37.9]];
+[-1, 1].forEach(s => { const bp = new THREE.Mesh(new THREE.BoxGeometry(3.2, 13, 1.2), paint); bp.position.set(X(123), 44, s * 26.9); bp.rotation.x = s * 0.18; body.add(bp); });
 // side glass: one pane per door, slides down behind the sill (clipped at the sill line)
 const panes = [-1, 1].map(side => {
   const sh = new THREE.Shape(winHole.map(([x, y]) => new THREE.Vector2(X(x), y)));
@@ -1229,13 +1323,39 @@ const panes = [-1, 1].map(side => {
   const back = new THREE.Mesh(new THREE.BoxGeometry(5, 22, 19), seatM); back.position.set(X(127), 39, z); back.rotation.z = 0.22; body.add(back);
 });
 const sw = new THREE.Mesh(new THREE.TorusGeometry(7, 0.9, 8, 24), trim); sw.position.set(X(98), 39, -15); sw.rotation.y = Math.PI / 2; sw.rotation.x = 0.4; body.add(sw);
-// lamps: headlights, amber parking lamps in the bumper corners, three-bar style tail panels
 const lampBox = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); body.add(b); return b; };
+const part = (geo, m, x, y, z) => { const b = new THREE.Mesh(geo, m); b.position.set(x, y, z); body.add(b); return b; };
+/* '96 Cobra details */
+const scoopM = new THREE.MeshStandardMaterial({color: 0x050506, roughness: 0.6, side: THREE.DoubleSide});
+// Cobra hood: long raised center bulge from the cowl toward the nose
+{ const g = new THREE.SphereGeometry(1, 24, 12); const b = part(g, paint, X(46), lerpT(46, TOP) - 0.5, 0); b.scale.set(24, 1.3, 9); }
+// SN95 side scoops ahead of the rear wheels: dark inlet set into the quarter panel
 [-1, 1].forEach(s => {
-  lampBox(2.6, 3.6, 12, headM, 91.0, 25.2, s * 25);               // body skin is 2.4 in outside the profile (bevel)
-  lampBox(1.4, 1.8, 6, parkM, 93.0, 16, s * 30);
-  lampBox(1.2, 5, 15, tailM, -92.7, 30.5, s * 23);
+  const hole = new THREE.Shape([[121, 26.6], [131.5, 30.2], [134.8, 27.2], [131, 23.8]].map(([x, y]) => new THREE.Vector2(X(x), y)));
+  const h = new THREE.Mesh(new THREE.ShapeGeometry(hole), scoopM); h.position.z = s * (lerpT(128, HW) + 0.15); body.add(h);
 });
+// wheel-well liners so you can't see through the arches
+[FA, RA].forEach(c => { const w = new THREE.Mesh(new THREE.CylinderGeometry(AR - 0.3, AR - 0.3, 52, 28, 1, true), scoopM); w.rotation.x = Math.PI / 2; w.position.set(X(c), TR, 0); body.add(w); });
+// rear spoiler on two posts (the '94-'98 style), decklid 37 in high
+[-1, 1].forEach(s => part(new THREE.BoxGeometry(3, 3.2, 2.2), paint, X(171), 38.8, s * 22));
+{ const w = part(new THREE.BoxGeometry(7.5, 1.3, 58), paint, X(172), 40.8, 0); w.rotation.z = -0.08; }
+// mirrors
+[-1, 1].forEach(s => { const m = part(new THREE.BoxGeometry(5, 3.4, 4.6), paint, X(80), 39.6, s * 33); m.rotation.y = s * 0.15; });
+// Cobra front fascia: grille opening with a chrome pony, round fog lamps low in the bumper
+part(new THREE.BoxGeometry(1.2, 3.6, 22), dark, X(0.9), 18.5, 0);
+part(new THREE.BoxGeometry(0.6, 1.6, 3), rimM, X(0.1), 18.6, 0);
+part(new THREE.BoxGeometry(1.2, 2.4, 36), dark, X(1.7), 11.5, 0);               // lower intake
+// exhaust tips
+[-1, 1].forEach(s => { const t = part(new THREE.CylinderGeometry(1.7, 1.7, 5, 16), rimM, X(181), 8.5, s * 20); t.rotation.z = Math.PI / 2; });
+// lamps: swept SN95 headlights, amber parking lamps in the bumper corners, fog lamps, tri-bar tail lights
+[-1, 1].forEach(s => {
+  const hl = lampBox(7, 2.4, 10, headM, X(6.5), 23.9, s * 23.5); hl.rotation.z = -0.16; hl.rotation.y = s * 0.2;
+  lampBox(1.4, 1.8, 5, parkM, X(3.2), 15.5, s * 28.5);
+  const fog = part(new THREE.CylinderGeometry(2, 2, 1, 20), headM, X(0.8), 12.8, s * 24); fog.rotation.z = Math.PI / 2;
+  for (let i = 0; i < 3; i++) lampBox(1.2, 6.2, 3.8, tailM, -92.7, 30.2, s * (15 + i * 4.6));     // three vertical bars per side
+  lampBox(1.0, 6.8, 14.8, trim, -92.4, 30.2, s * 19.6);
+});
+part(new THREE.BoxGeometry(1, 5.6, 9), trim, -92.5, 30.6, 0);                 // centre panel between the tail lights
 // glows (cheap additive sprites instead of bloom, so phones stay smooth)
 const gTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
   const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
@@ -1243,7 +1363,7 @@ const gTex = (() => { const c = document.createElement('canvas'); c.width = c.he
 const glows = [];
 const glow = (color, size, x, y, z, kind) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({map: gTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0}));
   s.scale.set(size, size, 1); s.position.set(x, y, z); s.userData.kind = kind; body.add(s); glows.push(s); };
-[-1, 1].forEach(s => { glow(0xffa020, 16, 94.5, 16, s * 30, 'park'); glow(0xff2010, 22, -94, 30.5, s * 23, 'park'); });
+[-1, 1].forEach(s => { glow(0xffa020, 14, X(1.2), 15.5, s * 28.5, 'park'); glow(0xff2010, 20, -94, 30.2, s * 19.6, 'park'); });
 // wheels (FR500-style five spokes), not part of the shaking body
 const wheel = (x, z, w) => {
   const g = new THREE.Group(); g.position.set(X(x), TR, z); car.add(g);
@@ -1305,7 +1425,7 @@ function frame(now) {
   setText('c3eng', running ? 'Engine running, ' + Math.round(rpm).toLocaleString('en-US') + ' rpm' : 'Engine off', running ? 'on' : '');
   setText('c3lt', S.head ? 'Headlights on' : lit ? 'Parking lights on' : 'Lights off', lit || S.head ? 'amb' : '');
   const wtxt = (n, v) => v < 0.03 ? n + ' window up' : v > 0.97 ? n + ' window down' : n + ' window ' + Math.round(v * 100) + '% down';
-  setText('c3wl', wtxt('Driver', est.L), est.L > 0.03 ? 'on' : ''); setText('c3wr', wtxt('Passenger', est.R), est.R > 0.03 ? 'on' : '');
+  setText('c3wl', wtxt('Driver', est.L), (est.L > 0.03 ? 'on' : '') + ' relayui'); setText('c3wr', wtxt('Passenger', est.R), (est.R > 0.03 ? 'on' : '') + ' relayui');
   renderer.render(scene, cam);
 }
 function size() { const w = wrap.clientWidth, h = wrap.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h;
@@ -1314,7 +1434,8 @@ const ro = new ResizeObserver(size); ro.observe(wrap);
 // draw only while the Car tab is on screen
 renderer.setAnimationLoop(now => { if (wrap.offsetParent && !document.hidden) frame(now); else lastT = now; });
 $('c3msg').remove();
-$('c3src').textContent = '· stand-in until your photo scan';
+$('c3src').textContent = '· 1996 Mustang Cobra';
+window._c3 = {cam, ctl};
 $('c3color').value = paintHex;
 $('c3color').addEventListener('input', e => { paintHex = e.target.value; paint.color.set(paintHex); try { localStorage.setItem('carPaint', paintHex); } catch (err) {} });
 </script>

@@ -47,9 +47,11 @@ constexpr int ADC_CH_WB   = 2;   // AEM wideband analog output (same wire the PC
 constexpr int ADC_CH_VBAT = 3;   // switched 12 V through a 100k/22k divider
 // Second SparkFun Qwiic ADS1015 at I2C 0x49 (address jumper changed), on the Qwiic chain.
 // A0: fuel pressure sender, 0.5-4.5 V = 0-100 psi, powered from the box 5 V rail, through a 100k/100k divider.
-// A1-A3: spare.
+// A1: box 5 V rail through a 100k/100k divider (the fuel pressure sender is ratiometric to it).
+// A2-A3: spare.
 constexpr uint8_t ADC2_ADDR = 0x49;
 constexpr int ADC2_CH_FUELP = 0;
+constexpr int ADC2_CH_5V = 1;
 constexpr float FUELP_PSI_PER_V = 25.0f;   // 100 psi over 4 V
 constexpr float DIV_SIGNAL = 2.0f;           // 100k/100k (oil, wideband: 0-5 V signals)
 constexpr float DIV_FUEL   = (100.0f + 22.0f) / 22.0f;  // 100k/22k: the fuel sender wire can sit near 12 V with the sender open
@@ -78,11 +80,16 @@ struct Live {
   uint32_t obd_hz = 0;             // PCM readings per second (answers when polling, packets when streaming)
   uint32_t pcm_flags_ms = 0;       // fan / A/C bits last read from PCM RAM 0x1016/0x1017 (then the wire inputs are ignored)
   int knock_all = -1, knock_ctl = -1;   // test bin 1f+ knock counters (RAM 0x13FC/0x13FD), -1 = not read
-  float pcm_vbat = NAN;            // battery volts as the PCM sees them (RAM 0x1088)
+  float pcm_vbat = NAN;
+  float wb_pcm_v = NAN;            // wideband volts as the PCM reads them (IEGR)            // battery volts as the PCM sees them (RAM 0x1088)
   uint32_t qh_ms = 0;              // last QuarterHorse sample (rpm/mph then come from it, 50 per second)
   uint32_t qh_samples = 0;         // samples written to the current QuarterHorse log
   // Analog
   float fuel_v = NAN, oil_psi = NAN, wb_v = NAN, afr = NAN, vbat = NAN;
+  float v5 = NAN;                  // box 5 V rail (ADC 2 A1), for the ratiometric fuel pressure sender
+  // Wideband source: the PCM's own IEGR reading (QuarterHorse 0xC1A4 or OBD memory read of register 0x01A4)
+  // wins over the box's ADC tap. afr_src: 0 box ADC, 1 PCM over OBD, 2 QuarterHorse.
+  int afr_src = 0; uint32_t afr_pcm_ms = 0;
   float fuel_psi = NAN;            // fuel rail pressure (second ADC), read 40 times a second
   float fp_wot_peak = NAN;         // highest fuel pressure in the first second of this WOT pull (the reference for the drop check)
   // Derived
@@ -179,6 +186,7 @@ extern Live live;
 
 // Module entry points
 void obd_begin();   void obd_loop();  String obd_mode_text(); int obd_mode(); void obd_stream_retry();
+void wb_from_pcm(float volts, int src);   // IEGR volts read from the PCM (OBD or QH)
 void clock_set(uint32_t unix_s, int tz_min); bool clock_ok(); time_t clock_now();   // local time from the phone
 void qh_begin();    void qh_loop();   String qh_status(); bool qh_logging(); String qh_cmd(const String& c);
 void analog_begin(); void analog_loop();

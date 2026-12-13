@@ -35,7 +35,7 @@ uint32_t last_pkt_ms = 0, stream_start_ms = 0;
 int rapid_step = 0;
 
 // IMRC + status flags memory reads (polling mode): header to the PCM, reads, header back to broadcast.
-const char* DMR_STEPS[] = {"ATSHC410F1", "230010141", "230004821", "230009521", "230013FC1", "ATSH616AF1"};
+const char* DMR_STEPS[] = {"ATSHC410F1", "230010141", "230004821", "230009521", "230013FC1", "230001A41", "ATSH616AF1"};
 constexpr int N_DMR = sizeof(DMR_STEPS) / sizeof(DMR_STEPS[0]);
 int dmr_step = -1;
 uint32_t last_dmr = 0;
@@ -56,14 +56,16 @@ uint8_t pending_pid = 0;
 // 0x1120-0x113F is the PCM's own OBD mode 1 snapshot (already in OBD units); 0x1131/0x1134 = front O2s
 // (checked against the HEGO registers in the Dec 5 RAM logs, r = 0.94 / 0.92).
 struct Field { uint16_t addr; uint8_t len; };
-const Field PKT[5][5] = {
+const Field PKT[][5] = {
   {{0x1302, 2}, {0x1205, 1}, {0x112E, 1}, {0x1122, 1}},              // rpm x4, speed 0.5 mph, TP, load
   {{0x1120, 2}, {0x1139, 1}, {0x1124, 1}, {0x113A, 1}},              // MAF g/s x100, spark, ECT, IAT
   {{0x0482, 2}, {0x1016, 1}, {0x1017, 1}, {0x1131, 1}},              // IMRC position, flags, flags, O2 bank 1
   {{0x1126, 1}, {0x1128, 1}, {0x112A, 1}, {0x112C, 1}, {0x1134, 1}}, // trims, O2 bank 2
   {{0x0952, 1}, {0x0954, 1}, {0x13FC, 1}, {0x13FD, 1}, {0x1088, 1}}, // IMRC faults, knock counters (1f+), PCM battery
+  {{0x01A4, 2}},                                                     // IEGR register = the AEM wideband as the PCM reads it
 };
-String rapid_cmds[32];
+constexpr int N_PKT = sizeof(PKT) / sizeof(PKT[0]);
+String rapid_cmds[40];
 int n_rapid = 0;
 
 void send(const String& s) {
@@ -89,6 +91,14 @@ void flags_1016(uint8_t f16, uint8_t f17) {
   live.imrc_cmd = (f16 >> 4) & 1;
   live.fan_lo = (f16 >> 2) & 1; live.fan_hi = (f16 >> 3) & 1; live.ac = f17 & 1;
   live.pcm_flags_ms = millis();
+}
+
+uint32_t iegr_reads = 0;
+void iegr_raw(uint16_t raw) {
+  float v = raw / 12800.0f;
+  live.wb_pcm_v = v; iegr_reads++;
+  if (iegr_reads <= 5) Serial.printf("OBD: PCM wideband input (IEGR 0x01A4) = %.3f V\n", v);
+  wb_from_pcm(v, 1);
 }
 
 void imrc_word(uint16_t raw) {
@@ -140,6 +150,8 @@ void dmr_reply(int step, const String& r) {
   if (step == 2 && decode_dmr(r, 0x0482, b)) { imrc_word(b[0] | (b[1] << 8)); dmr_got = true; count++; }
   if (step == 3 && decode_dmr(r, 0x0952, b)) { live.imrc_fault = ((b[0] >> 7) & 1) | (((b[2] >> 7) & 1) << 1); dmr_got = true; count++; }
   if (step == 4 && decode_dmr(r, 0x13FC, b)) { live.knock_all = b[0]; live.knock_ctl = b[1]; dmr_got = true; count++; }
+  // Register 0x01A4 = IEGR input, where the AEM wideband is wired into the PCM (V = raw / 12800). Untested over OBD.
+  if (step == 5 && decode_dmr(r, 0x01A4, b)) { iegr_raw(b[0] | (b[1] << 8)); count++; }
 }
 
 // One streamed packet: "6A" <packet number> <5 data bytes> (headers off).
@@ -147,7 +159,7 @@ void decode_packet(const String& line) {
   const int p = 0;
   if (!line.startsWith("6A") || (int)line.length() < 14) return;
   int pk = hexb(line, p + 2);
-  if (pk < 1 || pk > 5) return;
+  if (pk < 1 || pk > N_PKT) return;
   uint8_t d[5];
   for (int i = 0; i < 5; i++) d[i] = hexb(line, p + 4 + 2 * i);
   last_pkt_ms = millis();
@@ -169,13 +181,15 @@ void decode_packet(const String& line) {
     case 5:
       live.imrc_fault = ((d[0] >> 7) & 1) | (((d[1] >> 7) & 1) << 1);
       live.knock_all = d[2]; live.knock_ctl = d[3]; live.pcm_vbat = d[4] / 16.0f; break;
+    case 6:
+      iegr_raw(d[0] | (d[1] << 8)); break;
   }
 }
 
 void build_rapid_cmds() {
   n_rapid = 0;
   rapid_cmds[n_rapid++] = "ATSHC410F1";
-  for (int k = 0; k < 5; k++) {
+  for (int k = 0; k < N_PKT; k++) {
     int pos = 1;
     for (int j = 0; j < 5 && PKT[k][j].len; j++) {
       const Field& f = PKT[k][j];
@@ -186,7 +200,7 @@ void build_rapid_cmds() {
       pos += f.len;
     }
   }
-  rapid_cmds[n_rapid++] = "2A0401020304051";   // send packets 1-5 at the Type A rate
+  rapid_cmds[n_rapid++] = "2A040102030405061";   // send packets 1-6 at the Type A rate
 }
 
 // Adapter to 115200 baud. STBR: adapter says OK at 9600, switches, sends its ID at the new rate and waits
