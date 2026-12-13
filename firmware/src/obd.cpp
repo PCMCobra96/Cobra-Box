@@ -25,6 +25,7 @@ String rx;
 uint32_t sent_ms = 0, st_ms = 0;
 int init_step = 0;
 int dbg_left = 40;
+int fast_misses = 0; bool slow_now = false;   // automatic fallback to the slow link this power-up
 String last_cmd;
 uint32_t init_done_ms = 0;
 uint32_t fast_baud = 0;            // 0 = still at 9600
@@ -335,12 +336,12 @@ void obd_loop() {
       }
       break;
     case St::Baud:
-      if (!fast_baud && !settings.obd_safe) switch_baud();
+      if (!fast_baud && !settings.obd_safe && !slow_now) switch_baud();
       rx = ""; st = St::Idle; break;
     case St::Idle:
       if (dtc_req && dmr_step < 0) { start_dtc(); break; }
       // Streaming needs the fast serial link (about 3,000 characters a second).
-      if (fast_baud && !settings.obd_safe && !rapid_off && live.obd_ok_ms && mode == Mode::Poll && dmr_step < 0) { start_rapid(); break; }
+      if (fast_baud && !settings.obd_safe && !slow_now && !rapid_off && live.obd_ok_ms && mode == Mode::Poll && dmr_step < 0) { start_rapid(); break; }
       request_next(); break;
     case St::RapidSetup:
       if (prompt || now - sent_ms > 500) {
@@ -393,6 +394,8 @@ void obd_loop() {
   }
   if (st != St::Init && st != St::Reset && !live.obd_ok_ms && init_done_ms && now - init_done_ms > 15000) {
     olog("OBD: no answer from the PCM for 15 s, setting the adapter up again");
+    // Fast link never got an answer: after two tries, use the slow plain link until the next power-up.
+    if (fast_baud && ++fast_misses >= 2 && !slow_now) { slow_now = true; olog("OBD: fast link got nothing twice, using the slow link this drive"); }
     st = St::Reset; dmr_step = -1; if (dbg_left < 12) dbg_left = 12;
   }
   if (st != St::Init && live.obd_ok_ms && now - live.obd_ok_ms > 10000) { live.obd_ok_ms = 0; st = St::Reset; dmr_step = -1; }
