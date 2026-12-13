@@ -362,11 +362,15 @@ input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var
   <div class="card"><div class="lbl">Alerts</div>
     <div class="irow"><button onclick="testAlerts()">Test alerts</button></div>
     <p class="sub" style="margin:8px 0 0">Shows every warning for 8 seconds and sounds the alarm, so you can check the volume and the box's buzzer. Red warnings: low oil pressure, lean at full throttle, coolant over 230°F, fuel pressure dropping. Yellow: running warm, lean at part throttle, fuel trims maxed, hot intake air, low fuel, charging, wideband not reading, IMRC plates not following the PCM, oil change due.</p></div>
+  <div class="card"><div class="lbl">QuarterHorse logging</div>
+    <div class="irow"><button onclick="cmd('qh start')">Start</button><button onclick="cmd('qh stop')">Stop</button><button onclick="cmd('qh status')">Status</button><button onclick="cmd('status')">Box status</button></div>
+    <p class="sub" style="margin:8px 0 0">With the QuarterHorse plugged into the box, a fast log (50 samples a second, same file as the laptop logger) starts by itself when the engine runs and closes 20 s after it stops. Find it in Logs as fastlog_… and Send it like any log. Stop turns auto logging off until Start.</p></div>
   <div class="card"><div class="lbl">F3 tune slot in use</div>
     <div class="irow"><input id="slot" type="number" inputmode="numeric" placeholder="0 to 7"><button onclick="cmd('slot '+val('slot'))">Save</button></div></div>
   <div class="card"><div class="lbl">Fuel sender</div>
-    <div class="g2" style="margin-top:10px"><button onclick="cmd('cal fuel empty')">Tank empty now</button><button onclick="cmd('cal fuel full')">Tank full now</button></div>
-    <p class="sub" style="margin:8px 0 0">Sender now <b id="fv">--</b> V</p></div>
+    <p class="sub" style="margin:6px 0 0">Tap what your dash fuel gauge shows right now:</p>
+    <div class="irow" style="margin-top:8px"><button onclick="cmd('fuel now 0')">E</button><button onclick="cmd('fuel now 0.25')">¼</button><button onclick="cmd('fuel now 0.5')">½</button><button onclick="cmd('fuel now 0.75')">¾</button><button onclick="cmd('fuel now 1')">F</button></div>
+    <p class="sub" style="margin:8px 0 0">Do it once now and once more after the tank drops a quarter or more. Then the box reads the tank itself. Sender now <b id="fv">--</b> V</p></div>
   <div class="card"><div class="lbl">Wideband transfer</div>
     <div class="irow"><input id="wbs" placeholder="slope 0.1621"><input id="wbo" placeholder="offset 0.499"></div>
     <div class="irow"><button onclick="cmd('wb '+val('wbs')+' '+val('wbo'))">Save</button></div></div>
@@ -488,13 +492,14 @@ async function link(){
   evt.addEventListener('characteristicvaluechanged',e=>onEvt(new TextDecoder().decode(e.target.value)));
   fch.addEventListener('characteristicvaluechanged',e=>onChunk(e.target.value));
   await live.startNotifications(); await evt.startNotifications(); await fch.startNotifications();
+  timeSent=false;
   document.body.classList.add('on'); $('connTxt').textContent='Connected';
   // If no live data shows up within 3 s, say so and fall back to reading the value directly.
   clearTimeout(liveSt.t); liveSt.t=setTimeout(liveCheck,3000);
 }
 const liveSt={n:0,bad:0,err:'',ch:null,t:0,poll:0};
 // Debug: show how many live messages arrived right in the status pill (page v4).
-setInterval(()=>{ if(cCmd&&document.body.classList.contains('on')) $('connTxt').textContent='Connected · '+liveSt.n+(liveSt.bad?' · err '+liveSt.bad+' '+liveSt.err.slice(0,30):'')+(liveSt.poll?' · rd':''); },1000);
+setInterval(()=>{ if(cCmd&&document.body.classList.contains('on')) $('connTxt').textContent='Connected · '+liveSt.n+(lastA.oh!=null?' · PCM '+lastA.oh+'/s'+(lastA.om?' stream':''):'')+(lastA.qh===2?' · QH log':lastA.qh===1?' · QH':'')+(liveSt.bad?' · err '+liveSt.bad+' '+liveSt.err.slice(0,30):'')+(liveSt.poll?' · rd':''); },1000);
 function onLiveRaw(v){
   try{ const u=v instanceof DataView?new Uint8Array(v.buffer,v.byteOffset,v.byteLength):new Uint8Array(v);
        liveSt.n++; onLivePiece(new TextDecoder().decode(u)); }
@@ -532,8 +537,11 @@ function onLive(txt){
   let d; try{d=JSON.parse(txt)}catch{return}
   try{clFeed(d)}catch(e){}
   if(d.f==='A'){
+    // The box has no clock: send the time once per connection (firmware that reports "oh" understands it),
+    // so QuarterHorse logs get the same names as the laptop's.
+    if(!timeSent&&d.oh!=null){ timeSent=true; cmd('time '+Math.floor(Date.now()/1000)+' '+(-new Date().getTimezoneOffset())); }
     lastMph=d.mph; lastA=d; carState.rpm=d.rpm||0; slGear=d.g||0; slFeed(d.rpm);
-    $('mph').textContent=fmt(d.mph); $('rpm').textContent=d.rpm==null?'--':Number(d.rpm).toLocaleString('en-US',{maximumFractionDigits:0});
+    glFeed('rpm',d.rpm); glFeed('mph',d.mph);
     $('gear').textContent=d.g||'N';
     // Gear for best MPG: green "▲ 5" to shift up, amber "▼ 3" when lugging
     const ad=$('adv'), eg=d.eg||0, gg=d.g||0;
@@ -563,8 +571,8 @@ function onLive(txt){
     }
   }else if(d.f==='G'){ onG(d);
     // G comes 10 times a second: use its RPM (r) and MPH (m) so the big numbers move smoothly.
-    if(d.r!=null){ $('rpm').textContent=Number(d.r).toLocaleString('en-US',{maximumFractionDigits:0}); carState.rpm=d.r; }
-    if(d.m!=null){ $('mph').textContent=fmt(d.m); lastMph=d.m; CL.mph=d.m; } }
+    if(d.r!=null){ glFeed('rpm',d.r); carState.rpm=d.r; }
+    if(d.m!=null){ glFeed('mph',d.m); lastMph=d.m; CL.mph=d.m; } }
   else if(d.f==='C'){ onRun(d); }
   else if(d.f==='D'){
     onAlerts(d.al||0); onImrc(d);
@@ -916,6 +924,24 @@ function renderFills(factor){
 
 /* G meter. The box's own G sensor is the source; until it is installed (or if it is missing),
    the phone's motion sensor stands in, with the same zero-and-learn setup. */
+// Glide: the big RPM / MPH numbers move smoothly between box readings (extrapolate the last trend for up to
+// 0.1 s, back to the last reading if nothing new comes in 0.25 s, then ease toward it) instead of jumping a few times a second.
+let timeSent=false;
+const GL={rpm:{v:null,s:null,t:0,r:0},mph:{v:null,s:null,t:0,r:0}};
+function glFeed(k,v){ const g=GL[k], now=performance.now();
+  if(v==null){ g.v=g.s=null; $(k).textContent='--'; return; }
+  if(g.v!=null&&now>g.t){ const r=(v-g.v)*1000/(now-g.t); g.r=(now-g.t)<400?r:0; } else g.r=0;
+  if(g.s==null) g.s=v; g.v=v; g.t=now; }
+let glLast=performance.now();
+function glFrame(now){
+  const dt=Math.min(100,now-glLast); glLast=now;
+  for(const k of ['rpm','mph']){ const g=GL[k]; if(g.v==null) continue;
+    const age=now-g.t, ahead=(age>250?0:Math.min(100,age))/1000, target=g.v+g.r*ahead;
+    g.s+= (target-g.s)*Math.min(1,dt/70);
+    const v=Math.max(0,g.s), el=$(k);
+    el.textContent=k==='rpm'?Number(Math.round(v/10)*10).toLocaleString('en-US',{maximumFractionDigits:0}):fmt(v); }
+  requestAnimationFrame(glFrame); }
+requestAnimationFrame(glFrame);
 let lastMph=null, boxG=0, gOpen=false, gTrail=[], gMax={a:0,b:0,l:0}, gNow={x:null,y:null};
 function onG(d){
   if(d.r!=null) slFeed(d.r);

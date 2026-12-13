@@ -1,0 +1,335 @@
+// Bluetooth LE link to the phone. Your phone's cellular internet stays on.
+// Pairing needs the passkey in settings (default 196196, change it from the phone after first pairing).
+//
+// Service  c0b40000-...   characteristics:
+//   LIVE  c0b40001  notify  JSON frames "A" (engine), "B" (fuel/body/fans/A/C), "C" (performance timer), "D" (alerts, last pull), "E" (shift/launch), "F" (short-shift report), about 2 per second each, plus "G" (G meter, GPS, clutch) 10 per second
+//   CMD   c0b40002  write   text command (see handle())
+//   EVT   c0b40003  notify  text replies: "ok:<cmd>", "err:<cmd>", "list:...", "msg:...", "file_end:<bytes>"
+//   FILE  c0b40004  notify  raw chunks of a log file during a download
+//
+// The box is also a Bluetooth media remote (standard HID consumer control, like a steering-wheel
+// remote). Once paired, iOS sends play/pause/next/previous to whatever is playing, YouTube Music
+// included. The phone page's music buttons send "media play|next|prev" and the box presses the key.
+// Because iOS reconnects paired remotes by itself, the box also shows up as a Bluetooth device
+// that Shortcuts can use as an automation trigger (auto-open the page when you get in the car).
+#include "box.h"
+#include <NimBLEDevice.h>
+#include <NimBLEHIDDevice.h>
+
+bool relays_park_on();
+int relays_win_pct(int i);
+
+namespace {
+const char* SVC  = "c0b40000-6f3d-4b8e-9a51-1996c0b7a000";
+const char* LIVE = "c0b40001-6f3d-4b8e-9a51-1996c0b7a000";
+const char* CMD  = "c0b40002-6f3d-4b8e-9a51-1996c0b7a000";
+const char* EVT  = "c0b40003-6f3d-4b8e-9a51-1996c0b7a000";
+const char* FILEC= "c0b40004-6f3d-4b8e-9a51-1996c0b7a000";
+
+NimBLECharacteristic *cLive, *cEvt, *cFile, *cMedia;
+uint32_t media_release_at = 0;
+
+// HID report map: one byte, bits = play/pause, next track, previous track, volume up, volume down.
+const uint8_t MEDIA_MAP[] = {
+  0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x01,   // Consumer control, report id 1
+  0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x05,   // 5 one-bit buttons
+  0x09, 0xCD, 0x09, 0xB5, 0x09, 0xB6, 0x09, 0xE9, 0x09, 0xEA,
+  0x81, 0x02, 0x95, 0x03, 0x81, 0x01, 0xC0          // input, 3 bits padding, end
+};
+
+bool media_press(const String& what) {
+  uint8_t bit = what == "play" ? 0x01 : what == "next" ? 0x02 : what == "prev" ? 0x04 :
+                what == "volup" ? 0x08 : what == "voldn" ? 0x10 : 0;
+  if (!bit || !cMedia) return false;
+  cMedia->setValue(&bit, 1); cMedia->notify();
+  media_release_at = millis() + 40;            // release in ble_loop, no blocking delay
+  return true;
+}
+QueueHandle_t cmdq;
+bool connected = false, downloading = false;
+uint32_t last_live = 0, sent_bytes = 0;
+
+struct CmdMsg { char s[64]; };
+
+class ServerCB : public NimBLEServerCallbacks {
+  // Ask the phone to pair (passkey) right away. iOS/Bluefy doesn't always start pairing on its own, and
+  // without it the encrypted LIVE/EVT/FILE notifications never flow even though the link shows connected.
+  void onConnect(NimBLEServer*, ble_gap_conn_desc* desc) override {
+    connected = true;
+    NimBLEDevice::startSecurity(desc->conn_handle);
+    NimBLEDevice::startAdvertising();   // iOS keeps the media-remote link open; keep advertising so Bluefy still finds the box
+  }
+  void onDisconnect(NimBLEServer*) override {
+    connected = false; downloading = false;
+    relays_command("allstop");               // never leave a window moving without the phone
+    NimBLEDevice::startAdvertising();
+  }
+};
+
+class CmdCB : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* c) override {
+    CmdMsg m{}; std::string v = c->getValue();
+    strncpy(m.s, v.c_str(), sizeof(m.s) - 1);
+    xQueueSend(cmdq, &m, 0);
+  }
+};
+
+String n(float v, int d) { return isnan(v) ? String("null") : String(v, d); }
+
+// setValue(const char*) would send the pointer itself (4 bytes), not the text: always pass bytes + length.
+void evt(const String& s) { cEvt->setValue((const uint8_t*)s.c_str(), s.length()); cEvt->notify(); }
+
+void handle(String cmd) {
+  cmd.trim();
+  if (cmd == "list") { evt("list:" + log_list()); return; }
+  if (cmd.startsWith("get ")) {
+    if (log_open_read(cmd.substring(4))) { downloading = true; sent_bytes = 0; evt("ok:" + cmd); }
+    else evt("err:" + cmd);
+    return;
+  }
+  if (cmd.startsWith("del ")) { evt((log_delete(cmd.substring(4)) ? "ok:" : "err:") + cmd); return; }
+  if (cmd.startsWith("fill ")) {   // "fill <gallons> [price per gallon] [unix time from the phone]"
+    String rest = cmd.substring(5); rest.trim();
+    float gal = rest.toFloat(), price = NAN; uint32_t when = 0;
+    int sp = rest.indexOf(' ');
+    if (sp > 0) {
+      String r2 = rest.substring(sp + 1); r2.trim(); price = r2.toFloat();
+      int sp2 = r2.indexOf(' ');
+      if (sp2 > 0) when = (uint32_t)strtoul(r2.substring(sp2 + 1).c_str(), nullptr, 10);
+    }
+    evt("msg:" + calc_fill_up(gal, price, when));
+    return;
+  }
+  if (cmd == "fills") {           // fuel history: one event per tank, then fills_end
+    String rows = log_fill_rows(10);
+    int a = 0;
+    while (a < (int)rows.length()) {
+      int b = rows.indexOf('\n', a); if (b < 0) b = rows.length();
+      if (b > a) evt("fill_row:" + rows.substring(a, b));
+      a = b + 1;
+    }
+    evt("fills_end:" + String(settings.mpg_correction, 3));
+    return;
+  }
+  if (cmd.startsWith("odo set ")) {      // set the box odometer to the dash reading
+    double v = atof(cmd.substring(8).c_str());
+    if (v >= 0 && v < 1000000) {
+      double since = settings.odo_mi - settings.oil_at_mi;   // keep miles since the oil change
+      settings.odo_mi = v; settings.oil_at_mi = v - (settings.odo_set ? since : 0); settings.odo_set = true;
+      settings_save(); evt("msg:odometer set to " + String(v, 0));
+    } else evt("err:odometer reading");
+    return;
+  }
+  if (cmd == "oil done") { settings.oil_at_mi = settings.odo_mi; settings_save(); evt("msg:oil change logged at " + String(settings.odo_mi, 0) + " mi"); return; }
+  if (cmd.startsWith("oil interval ")) {
+    float v = cmd.substring(13).toFloat();
+    if (v >= 250 && v <= 20000) { settings.oil_interval_mi = v; settings_save(); evt("msg:oil change every " + String(v, 0) + " mi"); }
+    else evt("err:interval 250-20000 mi");
+    return;
+  }
+  if (cmd == "alert test") { live.alert_test_until = millis() + 8000; evt("ok:alert test"); return; }
+  // "fuel now <0-1>": what the dash gauge reads now. Sets the tank level, and two readings at least a
+  // quarter tank apart teach the box the sender's empty and full voltages (no need to run the tank dry).
+  if (cmd.startsWith("fuel now ")) {
+    float f = constrain(cmd.substring(9).toFloat(), 0.0f, 1.0f), v = live.fuel_v;
+    settings.tank_gal_at_fill = f * TANK_GALLONS + settings.gal_used_since_fill;
+    String m = "Tank set to " + n(f * TANK_GALLONS, 1) + " gal";
+    if (!isnan(v)) {
+      if (!isnan(settings.fp_v) && fabsf(f - settings.fp_f) >= 0.2f && fabsf(v - settings.fp_v) > 0.05f) {
+        float b = (v - settings.fp_v) / (f - settings.fp_f);   // sender volts per full tank
+        settings.fuel_v_empty = v - b * f; settings.fuel_v_full = settings.fuel_v_empty + b;
+        m += ". Sender learned: " + n(settings.fuel_v_empty, 2) + " V empty, " + n(settings.fuel_v_full, 2) + " V full";
+      } else m += ". Sender reading saved: set it again after the tank drops a quarter or more to finish";
+      settings.fp_v = v; settings.fp_f = f;
+    }
+    settings_save(); evt("msg:" + m); return;
+  }
+  if (cmd == "cal fuel empty") { settings.fuel_v_empty = live.fuel_v; settings_save(); evt("msg:empty = " + n(live.fuel_v, 3) + " V"); return; }
+  if (cmd == "cal fuel full")  { settings.fuel_v_full = live.fuel_v;  settings_save(); evt("msg:full = " + n(live.fuel_v, 3) + " V"); return; }
+  if (cmd.startsWith("wb ")) {   // "wb <slope> <offset>"  lambda = slope*V + offset
+    int sp = cmd.indexOf(' ', 3);
+    settings.wb_slope = cmd.substring(3, sp).toFloat(); settings.wb_offset = cmd.substring(sp + 1).toFloat();
+    settings_save(); evt("msg:wideband transfer saved"); return;
+  }
+  if (cmd.startsWith("passkey ")) {
+    uint32_t p = cmd.substring(8).toInt();
+    if (p >= 100000 && p <= 999999) { settings.passkey = p; settings_save(); evt("msg:new passkey after restart"); }
+    else evt("err:passkey must be 6 digits");
+    return;
+  }
+  if (cmd.startsWith("slot ")) { int v = cmd.substring(5).toInt(); if (v >= 0 && v <= 7) { settings.tune_slot = v; settings_save(); evt("msg:tune slot " + String(v)); } else evt("err:slot 0-7"); return; }
+  if (cmd.startsWith("media ")) { evt((media_press(cmd.substring(6)) ? "ok:" : "err:") + cmd); return; }
+  if (cmd == "status") { evt("msg:" + status_line()); return; }
+  if (cmd.startsWith("time ")) {   // "time <unix> <minutes east of UTC>" from the page on connect (names the QH logs)
+    String r = cmd.substring(5); int sp = r.indexOf(' ');
+    clock_set((uint32_t)strtoul(r.c_str(), nullptr, 10), sp > 0 ? r.substring(sp + 1).toInt() : 0);
+    return;   // quiet
+  }
+  if (cmd == "obd stream") { obd_stream_retry(); evt("msg:PCM streaming will be tried again"); return; }
+  if (cmd.startsWith("qh ")) { evt("msg:" + qh_cmd(cmd.substring(3))); return; }   // qh start | qh stop | qh status
+  if (cmd.startsWith("loc ")) {   // "loc <lat> <lon>" from the phone, about once a second: route in the log when there is no GPS board
+    if (!live.gps_fix || millis() - live.gps_ms > 3000) {
+      int sp = cmd.indexOf(' ', 4);
+      live.gps_lat = cmd.substring(4, sp).toDouble(); live.gps_lon = cmd.substring(sp + 1).toDouble(); live.phone_loc_ms = millis();
+    }
+    return;   // quiet: no reply
+  }
+  if (cmd == "g zero") { evt("msg:" + imu_zero()); return; }
+  if (cmd == "g reset") { live.g_acc_max = live.g_brk_max = live.g_lat_max = 0; evt("ok:g reset"); return; }
+  if (cmd == "run arm") { perf_arm(); evt("ok:run arm"); return; }
+  if (cmd == "log start") { String nm = log_clip_start(); evt(nm.length() ? "log_on:" + nm : String("err:no SD card")); return; }
+  if (cmd == "log stop")  { String nm = log_clip_stop();  evt(nm.length() ? "log_off:" + nm : String("err:log stop")); return; }
+  if (cmd == "trip reset") { live.trip_miles = 0; live.trip_gal = 0; live.mpg_trip = NAN; settings_save(); evt("msg:trip reset"); return; }
+  bool ok = relays_command(cmd);
+  if (!cmd.startsWith("win ") || !ok) evt((ok ? "ok:" : "err:") + cmd);   // window keepalives stay quiet
+}
+
+// Send one JSON frame on LIVE, split into pieces that fit the link (iPhone links often carry ~182 bytes).
+// The page joins pieces: a piece starting with '{' starts a frame, the frame ends at the closing '}'.
+void live_send(const String& s) {
+  NimBLEServer* srv = NimBLEDevice::getServer();
+  int chunk = 20;
+  if (srv && srv->getConnectedCount()) chunk = constrain((int)srv->getPeerMTU(srv->getPeerInfo(0).getConnHandle()) - 3, 20, 244);
+  const char* p = s.c_str(); int len = s.length();
+  for (int off = 0; off < len; off += chunk) {
+    cLive->setValue((const uint8_t*)p + off, min(chunk, len - off));
+    cLive->notify();
+  }
+}
+
+// G meter frame, 10 times a second so the dot (and the phone's shift light) moves smoothly. i: 0 no sensor, 1 learning forward, 2 ready.
+void send_g() {
+  String s = "{\"f\":\"G\",\"i\":" + String(imu_ok() ? (imu_ready() ? 2 : 1) : 0) + ",\"x\":" + n(live.g_lat, 2) + ",\"y\":" + n(live.g_long, 2) +
+             ",\"am\":" + n(live.g_acc_max, 2) + ",\"bm\":" + n(live.g_brk_max, 2) + ",\"lm\":" + n(live.g_lat_max, 2) + ",\"r\":" + n(live.rpm, 0) + ",\"m\":" + n(live.mph, 1) +
+             ",\"gp\":" + String(gps_ok() ? (live.gps_fix ? 2 : 1) : 0) + ",\"gs\":" + String(live.gps_sats) + ",\"gm\":" + n(gps_good() ? live.gps_mph : NAN, 1) +
+             ",\"cl\":" + String(live.clutch_ok ? (live.clutch_in ? 1 : 0) : -1) + ",\"rg\":" + String(live.run_gps ? 1 : 0) +
+             ",\"ts\":" + String(gps_good() ? 2 : (!isnan(live.fused_mph) && millis() - live.fused_ms < 100) ? 1 : 0) + "}";   // r: RPM again, so the shift light moves smoothly
+  live_send(s);
+}
+
+void send_frame(int frame) {
+  String s;
+  if (frame == 5) {
+    // F: upshifts in the last full-throttle pull ("from,rpm,target;...") and the shift targets for 1st-4th
+    String sh;
+    for (int i = 0; i < live.ps_n; i++) {
+      if (i) sh += ';';
+      sh += String(live.ps_from[i]) + "," + String(live.ps_rpm[i], 0) + "," + String(live.ps_target[i], 0);
+    }
+    s = "{\"f\":\"F\",\"pn\":" + String(live.pull_count) + ",\"sh\":\"" + sh + "\",\"ss\":" + String(live.ps_short) +
+        ",\"tg\":\"" + String(shift_target(1), 0) + "," + String(shift_target(2), 0) + "," + String(shift_target(3), 0) + "," + String(shift_target(4), 0) + "\"}";
+  } else if (frame == 4) {
+    // E: last downshift rev match, last launch, Start-log status
+    s = "{\"f\":\"E\",\"df\":" + String(live.ds_from) + ",\"dt\":" + String(live.ds_to) + ",\"dr\":" + n(live.ds_rpm, 0) +
+        ",\"dg\":" + n(live.ds_target, 0) + ",\"ds\":" + n(live.ds_score, 0) + ",\"da\":" + n(live.ds_avg, 0) + ",\"dn\":" + String(live.ds_count) +
+        ",\"t6\":" + n(live.t_60ft, 2) + ",\"lr\":" + n(live.ln_rpm, 0) + ",\"ls\":" + n(live.ln_slip, 2) + ",\"lw\":" + n(live.ln_spin, 2) +
+        ",\"lm\":" + n(live.ln_min_rpm, 0) + ",\"lpg\":" + n(live.ln_peak_g, 2) + ",\"lsc\":" + n(live.ln_score, 0) + ",\"lt\":" + String(live.ln_tip) +
+        ",\"q\":" + String(live.quick_run ? 1 : 0) + ",\"lg\":" + String(live.clip_on ? 1 : 0) + ",\"lgs\":" + n(log_clip_secs(), 0) + "}";
+  } else if (frame == 3) {
+    s = "{\"f\":\"D\",\"al\":" + String(live.alerts) + ",\"slot\":" + String(settings.tune_slot) + ",\"pn\":" + String(live.pull_count) +
+        ",\"ps\":" + n(live.pull_secs, 1) + ",\"r0\":" + n(live.pull_rpm_lo, 0) + ",\"r1\":" + n(live.pull_rpm_hi, 0) +
+        ",\"a0\":" + n(live.pull_afr_rich, 1) + ",\"a1\":" + n(live.pull_afr_lean, 1) + ",\"s0\":" + n(live.pull_spk_lo, 1) +
+        ",\"s1\":" + n(live.pull_spk_hi, 1) + ",\"ih\":" + n(live.pull_iat_hi, 0) + ",\"ol\":" + n(live.pull_oil_lo, 0) + ",\"f0\":" + n(live.pull_fp_lo, 1) + ",\"f1\":" + n(live.pull_fp_hi, 1) +
+        // IMRC: ic command, iv volts, ip position (0 closed, 1 open, 2 between), ifl faults, io/im opens/misses this drive, ir RPM it last opened, id memory reads working
+        ",\"ic\":" + String(live.imrc_cmd) + ",\"iv\":" + n(live.imrc_v, 2) + ",\"ip\":" + String(live.imrc_pos) + ",\"ifl\":" + String(live.imrc_fault) +
+        ",\"io\":" + String(live.imrc_opens) + ",\"im\":" + String(live.imrc_misses) + ",\"ir\":" + n(live.imrc_open_rpm, 0) +
+        ",\"id\":" + String(live.imrc_dmr_ok ? 1 : 0) + "}";
+  } else if (frame == 2) {
+    s = "{\"f\":\"C\",\"rs\":" + String(live.run_state) + ",\"el\":" + n(live.run_elapsed, 2) + ",\"ft\":" + n(live.run_feet, 0) +
+        ",\"t30\":" + n(live.t_0_30, 2) + ",\"t60\":" + n(live.t_0_60, 2) + ",\"t100\":" + n(live.t_0_100, 2) +
+        ",\"e8\":" + n(live.t_eighth, 2) + ",\"m8\":" + n(live.mph_eighth, 1) + ",\"e4\":" + n(live.t_quarter, 2) +
+        ",\"m4\":" + n(live.mph_quarter, 1) + ",\"r37\":" + n(live.t_30_70, 2) + "}";
+  } else if (frame == 0) {
+    s = "{\"f\":\"A\",\"rpm\":" + n(live.rpm, 0) + ",\"mph\":" + n(live.mph, 1) + ",\"g\":" + String(live.gear) +
+        ",\"tp\":" + n(live.tp_pct, 0) + ",\"afr\":" + n(live.afr, 2) + ",\"oil\":" + n(live.oil_psi, 0) + ",\"fp\":" + n(live.fuel_psi, 1) +
+        ",\"spk\":" + n(live.spark_deg, 1) + ",\"ect\":" + n(live.ect_f, 0) + ",\"iat\":" + n(live.iat_f, 0) + ",\"eg\":" + String(live.eco_gear) +
+        ",\"obd\":" + String(live.obd_ok_ms && millis() - live.obd_ok_ms < 2000 ? 1 : 0) +
+        // oh: PCM readings per second, om: 0 polling / 1 streaming, qh: QuarterHorse 0 none / 1 connected / 2 logging, qn: samples in its log
+        ",\"oh\":" + String(live.obd_hz) + ",\"om\":" + String(obd_mode()) + ",\"qh\":" + String(qh_logging() ? 2 : (live.qh_ms && millis() - live.qh_ms < 2000) ? 1 : 0) +
+        ",\"qn\":" + String(live.qh_samples) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + "}";
+  } else {
+    s = "{\"f\":\"B\",\"mpg\":" + n(live.mpg_inst, 1) + ",\"trip\":" + n(live.mpg_trip, 1) + ",\"mi\":" + n(live.trip_miles, 1) +
+        ",\"gal\":" + n(live.fuel_gal, 1) + ",\"fv\":" + n(live.fuel_v, 2) + ",\"vb\":" + n(live.vbat, 1) +
+        ",\"sf\":" + String(live.shift_from) + ",\"st\":" + String(live.shift_to) + ",\"sr\":" + n(live.shift_rpm, 0) +
+        ",\"sn\":" + String(live.shift_count) + ",\"park\":" + String(relays_park_on() ? 1 : 0) + ",\"wl\":" + String(relays_win_pct(0)) + ",\"wr\":" + String(relays_win_pct(1)) +
+        ",\"flo\":" + String(live.fan_lo ? 1 : 0) + ",\"fhi\":" + String(live.fan_hi ? 1 : 0) + ",\"ac\":" + String(live.ac ? 1 : 0) +
+        ",\"tm\":" + n(live.mpg_tank, 1) + ",\"ma\":" + n(settings.mpg_avg, 1) + ",\"rg\":" + n(live.range_mi, 0) +
+        ",\"tc\":" + n(live.trip_cost, 2) + ",\"mf\":" + n(settings.miles_since_fill, 0) + ",\"pr\":" + n(settings.last_price, 2) +
+        // odo: box odometer; os: odometer has been set; ol: miles left until the oil change (negative = overdue); oi: interval
+        ",\"odo\":" + String(settings.odo_mi, 1) + ",\"os\":" + String(settings.odo_set ? 1 : 0) +
+        ",\"ol\":" + String(settings.oil_interval_mi - (settings.odo_mi - settings.oil_at_mi), 0) + ",\"oi\":" + String(settings.oil_interval_mi, 0) + "}";
+  }
+  live_send(s);
+}
+
+void pump_download() {
+  // A few chunks per loop keeps the engine data flowing while a log downloads.
+  uint16_t mtu = NimBLEDevice::getServer()->getPeerMTU(NimBLEDevice::getServer()->getPeerInfo(0).getConnHandle());
+  int chunk = constrain((int)mtu - 3, 20, 244);
+  static uint8_t buf[244];
+  for (int i = 0; i < 4 && downloading; i++) {
+    int got = log_read_chunk(buf, chunk);
+    if (got <= 0) { downloading = false; evt("file_end:" + String(sent_bytes)); return; }
+    cFile->setValue(buf, got);
+    cFile->notify();
+    sent_bytes += got;
+    delay(4);
+  }
+}
+}  // namespace
+
+void ble_begin() {
+  cmdq = xQueueCreate(16, sizeof(CmdMsg));
+  NimBLEDevice::init("Cobra Box");
+  NimBLEDevice::setMTU(247);
+  NimBLEDevice::setSecurityAuth(true, true, true);         // bonding, MITM, secure connections
+  NimBLEDevice::setSecurityPasskey(settings.passkey);
+  NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);  // phone asks for the passkey
+
+  NimBLEServer* srv = NimBLEDevice::createServer();
+  srv->setCallbacks(new ServerCB());
+  NimBLEService* svc = srv->createService(SVC);
+  cLive = svc->createCharacteristic(LIVE, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ_ENC);
+  NimBLECharacteristic* cCmd = svc->createCharacteristic(CMD, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN);
+  cCmd->setCallbacks(new CmdCB());
+  cEvt = svc->createCharacteristic(EVT, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ_ENC);
+  cFile = svc->createCharacteristic(FILEC, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ_ENC);
+  svc->start();
+
+  // Media remote
+  NimBLEHIDDevice* hid = new NimBLEHIDDevice(srv);
+  hid->manufacturer()->setValue("Cobra Box");
+  hid->pnp(0x02, 0xe502, 0xa111, 0x0210);
+  hid->hidInfo(0x00, 0x01);
+  hid->reportMap((uint8_t*)MEDIA_MAP, sizeof(MEDIA_MAP));
+  cMedia = hid->inputReport(1);
+  hid->setBatteryLevel(100);
+  hid->startServices();
+
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->setAppearance(0x0180);                     // generic remote control
+  adv->addServiceUUID(hid->hidService()->getUUID());
+  adv->addServiceUUID(SVC);
+  adv->setScanResponse(true);
+  adv->start();
+}
+
+void ble_loop() {
+  CmdMsg m;
+  while (xQueueReceive(cmdq, &m, 0) == pdTRUE) handle(String(m.s));
+  // Count live links instead of trusting one flag: iOS can hold its own link (media remote) next to
+  // Bluefy's, and either one closing would otherwise stop the data to the page.
+  NimBLEServer* srv = NimBLEDevice::getServer();
+  if (!srv || srv->getConnectedCount() == 0) return;
+  if (media_release_at && (int32_t)(millis() - media_release_at) >= 0) {
+    uint8_t zero = 0; cMedia->setValue(&zero, 1); cMedia->notify(); media_release_at = 0;
+  }
+  if (downloading) pump_download();
+  // Every 50 ms: G (20/s, has RPM + MPH), and every other time also frame A (5/s) or one of B-F (each once a second).
+  static uint8_t tick = 0; static int other = 1;
+  if (millis() - last_live >= 50) {
+    last_live = millis(); tick++;
+    send_g();
+    if (!(tick & 1)) { if (tick & 2) send_frame(0); else { send_frame(other); other = other % 5 + 1; } }
+  }
+}

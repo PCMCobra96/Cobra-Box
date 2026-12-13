@@ -1,0 +1,340 @@
+// PCM link through the SparkFun OBD-II UART board (STN1110, ELM327 commands) on SAE J1850 PWM. Read-only.
+//
+// Speed-ups (Dec 13 2026):
+//  - The adapter is switched from 9600 to 115200 baud after setup (STBR handshake, falls back to 9600 by itself
+//    if anything goes wrong), so the serial line is no longer the bottleneck.
+//  - Every request ends in "1" (e.g. "010C1"): the adapter returns as soon as the PCM answers instead of waiting
+//    for more answers. ATAT2 = aggressive adaptive timing.
+//  - Polling: RPM every other request, the rest rotate.
+//  - Streaming ("rapid packets", Ford CRAI8 sec 5.1.6.2 / 5.1.6.23): the box asks the PCM to send five 5-byte
+//    packets of RAM on its own (mode 2C defines a packet, mode 2A 04 starts them, two packets every 10 ms),
+//    then just listens (ATMA). Each packet arrives ~40 times a second, RPM included. If the PCM doesn't
+//    stream, the box falls back to polling. Mode 2C only fills the PCM's diagnostic packet table in RAM.
+//  - live.obd_hz = PCM readings per second (answers when polling, packets when streaming).
+//
+// Polling also reads PCM RAM with mode 23 about once a second for the IMRC (header C4 10 F1 to the PCM).
+#include "box.h"
+
+namespace {
+HardwareSerial& obd = Serial1;
+enum class St { Reset, Init, Baud, Idle, Waiting, RapidSetup, Stream, Stopping };
+enum class Mode { Poll, Stream };
+St st = St::Reset;
+Mode mode = Mode::Poll;
+String rx;
+uint32_t sent_ms = 0, st_ms = 0;
+int init_step = 0;
+int dbg_left = 40;
+String last_cmd;
+uint32_t init_done_ms = 0;
+uint32_t fast_baud = 0;            // 0 = still at 9600
+uint32_t count = 0, count_ms = 0;  // readings in the current second
+int rapid_fails = 0;               // stream setups that got nothing
+bool rapid_off = false;            // gave up on streaming until the next reset
+uint32_t last_pkt_ms = 0, stream_start_ms = 0;
+int rapid_step = 0;
+
+// IMRC + status flags memory reads (polling mode): header to the PCM, reads, header back to broadcast.
+const char* DMR_STEPS[] = {"ATSHC410F1", "230010141", "230004821", "230009521", "230013FC1", "ATSH616AF1"};
+constexpr int N_DMR = sizeof(DMR_STEPS) / sizeof(DMR_STEPS[0]);
+int dmr_step = -1;
+uint32_t last_dmr = 0;
+int dmr_fail = 0;
+bool dmr_got = false;
+
+const char* INIT_CMDS[] = {"ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATAT2", "ATSP1", "01001"};
+constexpr int N_INIT = sizeof(INIT_CMDS) / sizeof(INIT_CMDS[0]);
+// Polling order: RPM every other request.
+const uint8_t OTHERS[] = {0x0D, 0x11, 0x10, 0x0D, 0x11, 0x04, 0x0D, 0x11, 0x0E, 0x0D, 0x11, 0x05, 0x0F, 0x06, 0x07, 0x08, 0x09, 0x14, 0x18};
+constexpr int N_OTHERS = sizeof(OTHERS);
+const uint8_t WOT_OTHERS[] = {0x0D, 0x11, 0x10, 0x0E};
+int other_i = 0;
+bool rpm_turn = true;
+uint8_t pending_pid = 0;
+
+// Rapid packets: {RAM address, length} x up to 5 bytes per packet. Words are little endian.
+// 0x1120-0x113F is the PCM's own OBD mode 1 snapshot (already in OBD units); 0x1131/0x1134 = front O2s
+// (checked against the HEGO registers in the Dec 5 RAM logs, r = 0.94 / 0.92).
+struct Field { uint16_t addr; uint8_t len; };
+const Field PKT[5][5] = {
+  {{0x1302, 2}, {0x1205, 1}, {0x112E, 1}, {0x1122, 1}},              // rpm x4, speed 0.5 mph, TP, load
+  {{0x1120, 2}, {0x1139, 1}, {0x1124, 1}, {0x113A, 1}},              // MAF g/s x100, spark, ECT, IAT
+  {{0x0482, 2}, {0x1016, 1}, {0x1017, 1}, {0x1131, 1}},              // IMRC position, flags, flags, O2 bank 1
+  {{0x1126, 1}, {0x1128, 1}, {0x112A, 1}, {0x112C, 1}, {0x1134, 1}}, // trims, O2 bank 2
+  {{0x0952, 1}, {0x0954, 1}, {0x13FC, 1}, {0x13FD, 1}, {0x1088, 1}}, // IMRC faults, knock counters (1f+), PCM battery
+};
+String rapid_cmds[32];
+int n_rapid = 0;
+
+void send(const String& s) {
+  while (obd.available()) obd.read();
+  rx = "";
+  obd.print(s); obd.print('\r');
+  last_cmd = s;
+  sent_ms = millis();
+}
+
+void dbg(String r) {
+  if (dbg_left <= 0) return;
+  dbg_left--;
+  r.replace("\r", "|");
+  Serial.println("OBD " + last_cmd + " -> " + (r.length() ? r : String("(nothing)")));
+}
+
+int hexb(const String& s, int i) { return strtol(s.substring(i, i + 2).c_str(), nullptr, 16); }
+
+void got_reading() { live.obd_ok_ms = millis(); count++; }
+
+void flags_1016(uint8_t f16, uint8_t f17) {
+  live.imrc_cmd = (f16 >> 4) & 1;
+  live.fan_lo = (f16 >> 2) & 1; live.fan_hi = (f16 >> 3) & 1; live.ac = f17 & 1;
+  live.pcm_flags_ms = millis();
+}
+
+void imrc_word(uint16_t raw) {
+  live.imrc_v = raw * 5.0f / 65536.0f;
+  live.imrc_pos = (raw >= 0x3200) ? 0 : (raw >= 0x1900 && raw <= 0x2D00) ? 1 : 2;
+  live.imrc_ok_ms = millis();
+}
+
+bool qh_fresh() { return live.qh_ms && millis() - live.qh_ms < 300; }   // QuarterHorse already gives rpm/mph at 50/s
+
+void decode(uint8_t pid, const String& r) {
+  char key[5]; snprintf(key, sizeof key, "41%02X", pid);
+  int p = r.indexOf(key);
+  if (p < 0) return;
+  p += 4;
+  if ((int)r.length() < p + 2) return;
+  int A = hexb(r, p), B = ((int)r.length() >= p + 4) ? hexb(r, p + 2) : 0;
+  got_reading();
+  switch (pid) {
+    case 0x0C: if (!qh_fresh()) live.rpm = (A * 256 + B) / 4.0f; break;
+    case 0x0D: if (!qh_fresh()) live.mph = A * 0.621371f; break;
+    case 0x10: live.maf_gs = (A * 256 + B) / 100.0f; break;
+    case 0x11: live.tp_pct = A * 100.0f / 255.0f; break;
+    case 0x04: live.load_pct = A * 100.0f / 255.0f; break;
+    case 0x0E: live.spark_deg = A / 2.0f - 64.0f; break;
+    case 0x05: live.ect_f = (A - 40) * 1.8f + 32; break;
+    case 0x0F: live.iat_f = (A - 40) * 1.8f + 32; break;
+    case 0x06: live.stft1 = (A - 128) * 100.0f / 128.0f; break;
+    case 0x07: live.ltft1 = (A - 128) * 100.0f / 128.0f; break;
+    case 0x08: live.stft2 = (A - 128) * 100.0f / 128.0f; break;
+    case 0x09: live.ltft2 = (A - 128) * 100.0f / 128.0f; break;
+    case 0x14: live.o2b1 = A / 200.0f; break;
+    case 0x18: live.o2b2 = A / 200.0f; break;
+  }
+}
+
+// Mode 23 reply (CRAI8 Report_dmr_data): 63 <addr hi> <addr lo> <4 bytes starting at that address>.
+bool decode_dmr(const String& r, uint16_t addr, uint8_t* out) {
+  char key[7]; snprintf(key, sizeof key, "63%04X", addr);
+  int p = r.indexOf(key);
+  if (p < 0 || (int)r.length() < p + 6 + 8) return false;
+  for (int i = 0; i < 4; i++) out[i] = hexb(r, p + 6 + 2 * i);
+  return true;
+}
+
+void dmr_reply(int step, const String& r) {
+  uint8_t b[4];
+  if (step == 1 && decode_dmr(r, 0x1014, b)) { flags_1016(b[2], b[3]); dmr_got = true; count++; }
+  if (step == 2 && decode_dmr(r, 0x0482, b)) { imrc_word(b[0] | (b[1] << 8)); dmr_got = true; count++; }
+  if (step == 3 && decode_dmr(r, 0x0952, b)) { live.imrc_fault = ((b[0] >> 7) & 1) | (((b[2] >> 7) & 1) << 1); dmr_got = true; count++; }
+  if (step == 4 && decode_dmr(r, 0x13FC, b)) { live.knock_all = b[0]; live.knock_ctl = b[1]; dmr_got = true; count++; }
+}
+
+// One streamed packet: "6A" <packet number> <5 data bytes> (headers off).
+void decode_packet(const String& line) {
+  const int p = 0;
+  if (!line.startsWith("6A") || (int)line.length() < 14) return;
+  int pk = hexb(line, p + 2);
+  if (pk < 1 || pk > 5) return;
+  uint8_t d[5];
+  for (int i = 0; i < 5; i++) d[i] = hexb(line, p + 4 + 2 * i);
+  last_pkt_ms = millis();
+  got_reading();
+  switch (pk) {
+    case 1:
+      if (!qh_fresh()) { live.rpm = (d[0] | (d[1] << 8)) / 4.0f; live.mph = d[2] * 0.5f; }
+      live.tp_pct = d[3] * 100.0f / 255.0f; live.load_pct = d[4] * 100.0f / 255.0f; break;
+    case 2:
+      live.maf_gs = (d[0] | (d[1] << 8)) / 100.0f; live.spark_deg = d[2] / 2.0f - 64.0f;
+      live.ect_f = (d[3] - 40) * 1.8f + 32; live.iat_f = (d[4] - 40) * 1.8f + 32; break;
+    case 3:
+      imrc_word(d[0] | (d[1] << 8)); flags_1016(d[2], d[3]); live.o2b1 = d[4] / 200.0f;
+      live.imrc_dmr_ok = true; break;
+    case 4:
+      live.stft1 = (d[0] - 128) * 100.0f / 128.0f; live.ltft1 = (d[1] - 128) * 100.0f / 128.0f;
+      live.stft2 = (d[2] - 128) * 100.0f / 128.0f; live.ltft2 = (d[3] - 128) * 100.0f / 128.0f;
+      live.o2b2 = d[4] / 200.0f; break;
+    case 5:
+      live.imrc_fault = ((d[0] >> 7) & 1) | (((d[1] >> 7) & 1) << 1);
+      live.knock_all = d[2]; live.knock_ctl = d[3]; live.pcm_vbat = d[4] / 16.0f; break;
+  }
+}
+
+void build_rapid_cmds() {
+  n_rapid = 0;
+  rapid_cmds[n_rapid++] = "ATSHC410F1";
+  for (int k = 0; k < 5; k++) {
+    int pos = 1;
+    for (int j = 0; j < 5 && PKT[k][j].len; j++) {
+      const Field& f = PKT[k][j];
+      char c[20];
+      // 2C <packet> <type 2 = RAM | position | length> 00 <addr hi> <addr lo>, "1" = one answer
+      snprintf(c, sizeof c, "2C%02X%02X00%02X%02X1", k + 1, (2 << 6) | (pos << 3) | f.len, f.addr >> 8, f.addr & 0xFF);
+      rapid_cmds[n_rapid++] = c;
+      pos += f.len;
+    }
+  }
+  rapid_cmds[n_rapid++] = "2A0401020304051";   // send packets 1-5 at the Type A rate
+}
+
+// Adapter to 115200 baud. STBR: adapter says OK at 9600, switches, sends its ID at the new rate and waits
+// ~75 ms for a carriage return from us; without it, it goes back to 9600 by itself.
+bool switch_baud() {
+  const uint32_t B = 115200;
+  while (obd.available()) obd.read();
+  obd.print("STBR 115200\r");
+  String r; uint32_t t = millis();
+  while (millis() - t < 300 && r.indexOf("OK") < 0 && r.indexOf('?') < 0) { if (obd.available()) r += (char)obd.read(); }
+  if (r.indexOf("OK") < 0) { Serial.println("OBD: adapter refused 115200 (" + r + "), staying at 9600"); return false; }
+  obd.flush(); obd.updateBaudRate(B);
+  r = ""; t = millis();
+  while (millis() - t < 200) {
+    if (obd.available()) { char c = obd.read(); r += c; if (c == '\r' && r.length() > 3) break; }
+  }
+  obd.print('\r');
+  String r2; t = millis();
+  while (millis() - t < 300 && r2.indexOf('>') < 0) { if (obd.available()) r2 += (char)obd.read(); }
+  if (r2.indexOf("OK") >= 0 || r2.indexOf('>') >= 0) { fast_baud = B; Serial.println("OBD: adapter at 115200 baud"); return true; }
+  obd.updateBaudRate(9600); delay(150); obd.print('\r'); delay(50);
+  while (obd.available()) obd.read();
+  Serial.println("OBD: 115200 handshake failed, back to 9600");
+  return false;
+}
+
+void request_next() {
+  uint32_t gap = dmr_fail >= 5 ? 60000u : 1000u;
+  if (dmr_step < 0 && millis() - last_dmr > gap && live.obd_ok_ms) { dmr_step = 0; dmr_got = false; }
+  if (dmr_step >= 0) { send(DMR_STEPS[dmr_step]); pending_pid = 0; st = St::Waiting; return; }
+  if (rpm_turn) pending_pid = 0x0C;
+  else if (live.wot) pending_pid = WOT_OTHERS[other_i++ % 4];
+  else { pending_pid = OTHERS[other_i % N_OTHERS]; other_i++; }
+  rpm_turn = !rpm_turn;
+  char c[8]; snprintf(c, sizeof c, "01%02X1", pending_pid);
+  send(c);
+  st = St::Waiting;
+}
+
+void start_rapid() { build_rapid_cmds(); rapid_step = 0; send(rapid_cmds[0]); st = St::RapidSetup; st_ms = millis(); }
+
+void rapid_failed(const char* why) {
+  rapid_fails++;
+  Serial.println(String("OBD: PCM streaming didn't start (") + why + "), polling instead");
+  if (rapid_fails >= 2) rapid_off = true;
+  mode = Mode::Poll;
+  send("ATSH616AF1"); st = St::Waiting; pending_pid = 0;
+}
+}  // namespace
+
+void obd_begin() {
+  obd.begin(9600, SERIAL_8N1, PIN_OBD_RX, PIN_OBD_TX);
+  obd.setRxBufferSize(2048);
+  st = St::Reset;
+}
+
+String obd_mode_text() {
+  return String(mode == Mode::Stream ? "stream " : "poll ") + String(live.obd_hz) + "/s" + (fast_baud ? "" : " 9600");
+}
+int obd_mode() { return mode == Mode::Stream ? 1 : 0; }
+void obd_stream_retry() { rapid_off = false; rapid_fails = 0; }
+
+void obd_loop() {
+  uint32_t now = millis();
+  if (now - count_ms >= 1000) { live.obd_hz = count; count = 0; count_ms = now; }
+
+  if (st == St::Stream) {
+    // Listening: one line per packet.
+    while (obd.available()) {
+      char ch = (char)obd.read();
+      if (ch == '\r' || ch == '\n') { if (rx.length()) { rx.toUpperCase(); decode_packet(rx); } rx = ""; }
+      else if (ch == '>') { send("ATMA"); rx = ""; }   // adapter stopped listening (buffer full): listen again
+      else if (ch != ' ') rx += ch;
+      if (rx.length() > 64) rx = "";
+    }
+    if (now - last_pkt_ms > 1500) {       // stream stopped (key off, PCM reset): stop listening, set it up again
+      Serial.println("OBD: stream stopped, restarting");
+      obd.print('\r'); st = St::Stopping; st_ms = now; rx = "";
+    }
+    return;
+  }
+
+  while (obd.available()) {
+    char ch = (char)obd.read();
+    if (ch != ' ' && ch != '\n') rx += ch;
+  }
+  bool prompt = rx.indexOf('>') >= 0;
+
+  switch (st) {
+    case St::Reset:
+      // The adapter may still be at 115200 from before a box reset: send ATZ at both rates.
+      obd.updateBaudRate(115200); obd.print("\rATZ\r"); obd.flush(); delay(30);
+      obd.updateBaudRate(9600); fast_baud = 0; mode = Mode::Poll;
+      rapid_off = false; rapid_fails = 0;
+      init_step = 0; init_done_ms = 0; send(INIT_CMDS[0]); st = St::Init; break;
+    case St::Init:
+      if (prompt || now - sent_ms > (init_step == 0 ? 2500u : 6000u)) {
+        dbg(rx);
+        if (++init_step >= N_INIT) { st = St::Baud; init_done_ms = now; break; }
+        send(INIT_CMDS[init_step]);
+      }
+      break;
+    case St::Baud:
+      if (!fast_baud) switch_baud();
+      rx = ""; st = St::Idle; break;
+    case St::Idle:
+      // Streaming needs the fast serial link (about 3,000 characters a second).
+      if (fast_baud && !rapid_off && live.obd_ok_ms && mode == Mode::Poll && dmr_step < 0) { start_rapid(); break; }
+      request_next(); break;
+    case St::RapidSetup:
+      if (prompt || now - sent_ms > 500) {
+        rx.toUpperCase(); dbg(rx);
+        // Each define must be confirmed: general response 7F 2C ... 00. A reply ending in 12 = refused.
+        if (rapid_step > 0 && rapid_step < n_rapid - 1 && rx.indexOf("7F2C") < 0) { rapid_failed("define not confirmed"); break; }
+        if (++rapid_step >= n_rapid) {
+          send("ATMA"); rx = ""; st = St::Stream; mode = Mode::Stream; stream_start_ms = last_pkt_ms = now;
+          Serial.println("OBD: PCM streaming requested, listening");
+          break;
+        }
+        send(rapid_cmds[rapid_step]);
+      }
+      break;
+    case St::Stopping:
+      if (prompt || now - st_ms > 500) {
+        if (last_pkt_ms == stream_start_ms) { rapid_failed("no packets"); break; }
+        mode = Mode::Poll; rx = ""; st = St::Idle;   // Idle sets the stream up again
+      }
+      break;
+    case St::Waiting:
+      if (prompt || now - sent_ms > 400) {
+        rx.toUpperCase();
+        dbg(rx);
+        if (dmr_step >= 0) {
+          if (prompt) dmr_reply(dmr_step, rx);
+          if (++dmr_step >= N_DMR) {
+            dmr_step = -1; last_dmr = now;
+            dmr_fail = dmr_got ? 0 : dmr_fail + 1;
+            live.imrc_dmr_ok = dmr_got || (live.imrc_dmr_ok && dmr_fail < 5);
+          }
+        } else if (prompt && pending_pid) decode(pending_pid, rx);
+        st = St::Idle;
+      }
+      break;
+    case St::Stream: break;
+  }
+  if (st != St::Init && st != St::Reset && !live.obd_ok_ms && init_done_ms && now - init_done_ms > 15000) {
+    Serial.println("OBD: no answer from the PCM for 15 s, setting the adapter up again");
+    st = St::Reset; dmr_step = -1; if (dbg_left < 12) dbg_left = 12;
+  }
+  if (st != St::Init && live.obd_ok_ms && now - live.obd_ok_ms > 10000) { live.obd_ok_ms = 0; st = St::Reset; dmr_step = -1; }
+}
