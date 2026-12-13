@@ -101,7 +101,10 @@ class CmdCB : public NimBLECharacteristicCallbacks {
 String n(float v, int d) { return isnan(v) ? String("null") : String(v, d); }
 
 // setValue(const char*) would send the pointer itself (4 bytes), not the text: always pass bytes + length.
-void evt(const String& s) { cEvt->setValue((const uint8_t*)s.c_str(), s.length()); cEvt->notify(); }
+void evt(const String& s) {
+  if (s.startsWith("obd:")) { /* already on the serial log */ } else if (!s.startsWith("list:")) Serial.println("EVT " + s);
+  cEvt->setValue((const uint8_t*)s.c_str(), s.length()); cEvt->notify();
+}
 
 void handle(String cmd) {
   cmd.trim();
@@ -372,6 +375,13 @@ void ble_begin() {
 void ble_loop() {
   CmdMsg m;
   while (xQueueReceive(cmdq, &m, 0) == pdTRUE) handle(String(m.s));
+  // The same commands typed over USB serial ("cmd <text>"), so every phone button can be tested from the laptop.
+  static String sline;
+  while (Serial.available()) {
+    char c = (char)Serial.read();
+    if (c == '\n' || c == '\r') { if (sline.startsWith("cmd ")) { Serial.println("CMD " + sline.substring(4)); handle(sline.substring(4)); } sline = ""; }
+    else if (sline.length() < 80) sline += c;
+  }
   // Count live links instead of trusting one flag: iOS can hold its own link (media remote) next to
   // Bluefy's, and either one closing would otherwise stop the data to the page.
   NimBLEServer* srv = NimBLEDevice::getServer();
