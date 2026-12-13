@@ -243,6 +243,7 @@ body:not(.relays) .relayui{display:none!important}
       <div class="card tile" onclick="show('fuel')"><div class="lbl">Fuel</div><div class="v num"><span id="gal">--</span><small>gal</small></div><div class="sub"><b id="range">--</b> mi left</div></div>
       <div class="card tile"><div class="lbl">Oil</div><div class="v num"><span id="oil">--</span><small>psi</small></div><div class="sub" id="fpSub">fuel <b id="fp">--</b> psi</div></div>
       <div class="card tile"><div class="lbl">Air / fuel</div><div class="v num" id="afr">--</div><div class="sub" id="afrSrc"></div></div>
+      <div class="card tile"><div class="lbl">Battery</div><div class="v num"><span id="vbD">--</span><small>V</small></div><div class="sub" id="vbSub">--</div></div>
       <div class="card tile" id="knockTile" style="display:none"><div class="lbl">Knock</div><div class="v num" id="knockV">0</div><div class="sub" id="knockSub">counts this drive</div></div>
       <div class="card tile imrc" id="imrcTile"><div class="lbl">IMRC plates</div>
         <div class="irw"><span class="v" id="imrcState">--</span><span class="num" id="imrcV"></span></div>
@@ -652,7 +653,9 @@ function onLive(txt){
     $('fTrip').textContent=fmt(d.mi,1)+' mi · '+fmt(d.trip,1)+' mpg'+(d.tc==null?'':' · $'+fmt(d.tc,2));
     onOdo(d);
     const m=d.ma??d.tm; $('fCpm').textContent=(d.pr!=null&&m)?'$'+(d.pr/m).toFixed(3):'--';
-    $('fv').textContent=fmt(d.fv,2); $('vb').textContent=fmt(d.vb,1);
+    $('fv').textContent=fmt(d.fv,2); $('vb').textContent=fmt(d.vb,1); $('vbD').textContent=fmt(d.vb,1);
+    { const v=d.vb, run=(lastA&&lastA.rpm>350); $('vbSub').textContent=v==null?'--':run?(v>=13.5?'charging':v>=12.8?'charging low':'not charging'):(v>=12.6?'full':v>=12.2?'half':'low');
+      $('vbD').style.color=v==null?'':(run?v<12.8:v<12.2)?'#ff6b5b':''; }
     chip('c-fan',d.flo||d.fhi,d.fhi?'amber':'blue'); $('c-fan').textContent=d.fhi?'Fan high':'Fan';
     chip('c-ac',d.ac,'blue'); chip('c-park',d.park,'amber');
     park=!!d.park; carState.park=park?1:0; carState.wl=d.wl??null; carState.wr=d.wr??null; carState.head=d.hl?1:0; $('parkBtn').classList.toggle('lit',park); $('parkBtn').textContent=park?'Lights on':'Parking lights';
