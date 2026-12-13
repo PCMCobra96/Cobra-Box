@@ -141,11 +141,13 @@ void log_pull() {
 // Fill-ups, for the phone's fuel history. unix_time comes from the phone (the box has no clock).
 void log_fill(uint32_t unix_time, float gal, float price, float miles, float mpg_pump, float mpg_box) {
   if (!sd_ok) return;
+  bool fresh = !SD.exists("/logs/fills.csv");
   File s = SD.open("/logs/fills.csv", FILE_APPEND);
-  if (!s) return;
-  if (s.size() == 0) s.println("unix_time,gallons,price_per_gal,miles,mpg_pump,mpg_box_counted");
+  if (!s) { Serial.println("FILLS: could not open /logs/fills.csv"); return; }
+  if (fresh || s.size() == 0) s.println("unix_time,gallons,price_per_gal,miles,mpg_pump,mpg_box_counted");
   auto v = [](float x, int d) { return isnan(x) ? String("") : String(x, d); };
-  s.println(String(unix_time) + "," + v(gal, 3) + "," + v(price > 0 ? price : NAN, 3) + "," + v(miles, 1) + "," + v(mpg_pump, 2) + "," + v(mpg_box, 2));
+  size_t w = s.println(String(unix_time) + "," + v(gal, 3) + "," + v(price > 0 ? price : NAN, 3) + "," + v(miles, 1) + "," + v(mpg_pump, 2) + "," + v(mpg_box, 2));
+  s.flush(); Serial.printf("FILLS: wrote %u bytes, file now %u bytes\n", (unsigned)w, (unsigned)s.size());
   s.close();
 }
 
@@ -153,14 +155,14 @@ String log_fill_rows(int max_rows) {
   String out;
   if (!sd_ok) return out;
   File s = SD.open("/logs/fills.csv", FILE_READ);
-  if (!s) return out;
+  if (!s) { Serial.println("FILLS: no /logs/fills.csv"); return out; }
+  Serial.printf("FILLS: reading %u bytes\n", (unsigned)s.size());
   // Keep the last max_rows lines (the file stays small: one line per tank).
   String rows[12]; int n = 0;
   if (max_rows > 12) max_rows = 12;
-  s.readStringUntil('\n');                 // header
   while (s.available()) {
     String line = s.readStringUntil('\n'); line.trim();
-    if (!line.length()) continue;
+    if (!line.length() || !isdigit((unsigned char)line[0])) continue;   // header / blank
     rows[n % max_rows] = line; n++;
   }
   s.close();
