@@ -473,7 +473,7 @@ $('connect').onclick=async()=>{
     dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]});
     dev.addEventListener('gattserverdisconnected',onDrop);
     await link();
-  }catch(e){toast('Not connected: '+errTxt(e))}
+  }catch(e){cCmd=null; document.body.classList.remove('on'); $('connTxt').textContent='Connect'; toast('Not connected: '+errTxt(e))}
 };
 // Reconnect by itself when the page opens, if this browser remembers the box (no tap needed).
 (async()=>{ try{ if(navigator.bluetooth&&navigator.bluetooth.getDevices){
@@ -494,7 +494,7 @@ async function link(){
 }
 const liveSt={n:0,bad:0,err:'',ch:null,t:0,poll:0};
 // Debug: show how many live messages arrived right in the status pill (page v4).
-setInterval(()=>{ if(cCmd) $('connTxt').textContent='Connected · '+liveSt.n+(liveSt.bad?' · err '+liveSt.bad+' '+liveSt.err.slice(0,30):'')+(liveSt.poll?' · rd':''); },1000);
+setInterval(()=>{ if(cCmd&&document.body.classList.contains('on')) $('connTxt').textContent='Connected · '+liveSt.n+(liveSt.bad?' · err '+liveSt.bad+' '+liveSt.err.slice(0,30):'')+(liveSt.poll?' · rd':''); },1000);
 function onLiveRaw(v){
   try{ const u=v instanceof DataView?new Uint8Array(v.buffer,v.byteOffset,v.byteLength):new Uint8Array(v);
        liveSt.n++; onLivePiece(new TextDecoder().decode(u)); }
