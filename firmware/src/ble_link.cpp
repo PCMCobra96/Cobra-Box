@@ -51,6 +51,17 @@ uint32_t last_live = 0, sent_bytes = 0;
 
 struct CmdMsg { char s[64]; };
 
+// Bluefy's link: iOS often keeps the media-remote (HID) link as the first connection, with a small MTU,
+// so data pieces are sized from the link that subscribed to LIVE, not from connection 0.
+volatile uint16_t live_conn = 0xFFFF;
+volatile int live_chunk = 20;
+void set_chunk(uint16_t h) {
+  NimBLEServer* srv = NimBLEDevice::getServer();
+  if (!srv || h == 0xFFFF) return;
+  int c = constrain((int)srv->getPeerMTU(h) - 3, 20, 244);
+  if (c != live_chunk) { live_chunk = c; Serial.printf("BLE: data pieces %d bytes (link %u)\n", c, h); }
+}
+
 class ServerCB : public NimBLEServerCallbacks {
   // Ask the phone to pair (passkey) right away. iOS/Bluefy doesn't always start pairing on its own, and
   // without it the encrypted LIVE/EVT/FILE notifications never flow even though the link shows connected.
@@ -62,10 +73,18 @@ class ServerCB : public NimBLEServerCallbacks {
     srv->updateConnParams(desc->conn_handle, 12, 24, 0, 400);
     NimBLEDevice::startAdvertising();   // iOS keeps the media-remote link open; keep advertising so Bluefy still finds the box
   }
-  void onDisconnect(NimBLEServer*) override {
-    connected = false; downloading = false;
+  void onMTUChange(uint16_t, ble_gap_conn_desc* desc) override { if (desc->conn_handle == live_conn) set_chunk(live_conn); }
+  void onDisconnect(NimBLEServer* srv) override {
+    connected = srv->getConnectedCount() > 0; downloading = false;
+    live_conn = 0xFFFF; live_chunk = 20;
     relays_command("allstop");               // never leave a window moving without the phone
     NimBLEDevice::startAdvertising();
+  }
+};
+
+class LiveCB : public NimBLECharacteristicCallbacks {
+  void onSubscribe(NimBLECharacteristic*, ble_gap_conn_desc* desc, uint16_t sub) override {
+    if (sub) { live_conn = desc->conn_handle; set_chunk(live_conn); }
   }
 };
 
@@ -192,29 +211,37 @@ void handle(String cmd) {
 
 // Send one JSON frame on LIVE, split into pieces that fit the link (iPhone links often carry ~182 bytes).
 // The page joins pieces: a piece starting with '{' starts a frame, the frame ends at the closing '}'.
-void live_send(const String& s) {
-  NimBLEServer* srv = NimBLEDevice::getServer();
-  int chunk = 20;
-  if (srv && srv->getConnectedCount()) chunk = constrain((int)srv->getPeerMTU(srv->getPeerInfo(0).getConnHandle()) - 3, 20, 244);
-  const char* p = s.c_str(); int len = s.length();
+void live_send(const char* p, int len) {
+  int chunk = live_chunk;
   for (int off = 0; off < len; off += chunk) {
     cLive->setValue((const uint8_t*)p + off, min(chunk, len - off));
     cLive->notify();
   }
 }
+void live_send(const String& s) { live_send(s.c_str(), s.length()); }
+
+// Number for a frame into a small buffer ("null" when unknown), no heap use.
+const char* nb(char* b, float v, int d) { if (isnan(v)) strcpy(b, "null"); else dtostrf(v, 1, d, b); return b; }
 
 // G meter frame, 10 times a second so the dot (and the phone's shift light) moves smoothly. i: 0 no sensor, 1 learning forward, 2 ready.
 void send_g() {
-  String s = "{\"f\":\"G\",\"i\":" + String(imu_ok() ? (imu_ready() ? 2 : 1) : 0) + ",\"x\":" + n(live.g_lat, 2) + ",\"y\":" + n(live.g_long, 2) +
-             ",\"am\":" + n(live.g_acc_max, 2) + ",\"bm\":" + n(live.g_brk_max, 2) + ",\"lm\":" + n(live.g_lat_max, 2) + ",\"r\":" + n(live.rpm, 0) + ",\"m\":" + n(live.mph, 1) +
-             ",\"gp\":" + String(gps_ok() ? (live.gps_fix ? 2 : 1) : 0) + ",\"gs\":" + String(live.gps_sats) + ",\"gm\":" + n(gps_good() ? live.gps_mph : NAN, 1) +
-             ",\"cl\":" + String(live.clutch_ok ? (live.clutch_in ? 1 : 0) : -1) + ",\"rg\":" + String(live.run_gps ? 1 : 0) +
-             ",\"ts\":" + String(gps_good() ? 2 : (!isnan(live.fused_mph) && millis() - live.fused_ms < 100) ? 1 : 0) + "}";   // r: RPM again, so the shift light moves smoothly
-  live_send(s);
+  // Sent 20 times a second, so it is built in a fixed buffer instead of String pieces (keeps the heap steady on long drives).
+  static char out[320];
+  char a[5][16], b[5][16];
+  int ts = gps_good() ? 2 : (!isnan(live.fused_mph) && millis() - live.fused_ms < 100) ? 1 : 0;
+  int len = snprintf(out, sizeof(out),
+    "{\"f\":\"G\",\"i\":%d,\"x\":%s,\"y\":%s,\"am\":%s,\"bm\":%s,\"lm\":%s,\"r\":%s,\"m\":%s,"
+    "\"gp\":%d,\"gs\":%d,\"gm\":%s,\"cl\":%d,\"rg\":%d,\"ts\":%d}",
+    imu_ok() ? (imu_ready() ? 2 : 1) : 0, nb(a[0], live.g_lat, 2), nb(a[1], live.g_long, 2),
+    nb(a[2], live.g_acc_max, 2), nb(a[3], live.g_brk_max, 2), nb(a[4], live.g_lat_max, 2),
+    nb(b[0], live.rpm, 0), nb(b[1], live.mph, 1),                     // r: RPM again, so the shift light moves smoothly
+    gps_ok() ? (live.gps_fix ? 2 : 1) : 0, (int)live.gps_sats, nb(b[2], gps_good() ? live.gps_mph : NAN, 1),
+    live.clutch_ok ? (live.clutch_in ? 1 : 0) : -1, live.run_gps ? 1 : 0, ts);
+  live_send(out, min(len, (int)sizeof(out) - 1));
 }
 
 void send_frame(int frame) {
-  String s;
+  String s; s.reserve(700);
   if (frame == 5) {
     // F: upshifts in the last full-throttle pull ("from,rpm,target;...") and the shift targets for 1st-4th
     String sh;
@@ -269,9 +296,11 @@ void send_frame(int frame) {
 }
 
 void pump_download() {
-  // A few chunks per loop keeps the engine data flowing while a log downloads.
-  uint16_t mtu = NimBLEDevice::getServer()->getPeerMTU(NimBLEDevice::getServer()->getPeerInfo(0).getConnHandle());
-  int chunk = constrain((int)mtu - 3, 20, 244);
+  // 4 pieces every 16 ms, gated by time instead of delay(), so OBD and QuarterHorse reads never wait on a download.
+  static uint32_t last = 0;
+  if (millis() - last < 16) return;
+  last = millis();
+  int chunk = live_chunk;
   static uint8_t buf[244];
   for (int i = 0; i < 4 && downloading; i++) {
     int got = log_read_chunk(buf, chunk);
@@ -279,7 +308,6 @@ void pump_download() {
     cFile->setValue(buf, got);
     cFile->notify();
     sent_bytes += got;
-    delay(4);
   }
 }
 }  // namespace
@@ -299,6 +327,7 @@ void ble_begin() {
   srv->setCallbacks(new ServerCB());
   NimBLEService* svc = srv->createService(SVC);
   cLive = svc->createCharacteristic(LIVE, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ_ENC);
+  cLive->setCallbacks(new LiveCB());
   NimBLECharacteristic* cCmd = svc->createCharacteristic(CMD, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN);
   cCmd->setCallbacks(new CmdCB());
   cEvt = svc->createCharacteristic(EVT, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ_ENC);
