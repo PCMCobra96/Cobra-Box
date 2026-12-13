@@ -949,7 +949,10 @@ function clDraw(){
   c.fillStyle='#777'; c.font=`600 ${Math.round(R*0.05)}px ${NUMF}`; c.textAlign='center'; c.fillText('HOLD: TRIP RESET',L.sx+R*0.86,L.cy+R*0.86+R*0.17);
   c.fillStyle='#111'; c.font=`${ITAL} ${Math.round(R*0.075)}px ${NUMF}`; c.fillText('RPM x 1000',L.sx,L.cy+R*0.3);
   c.font=`600 ${Math.round(R*0.05)}px ${NUMF}`; c.fillStyle=ODO.ol!=null&&ODO.ol<0?CRED:'#111';
-  c.fillText(ODO.odo==null?'ODO --':`ODO ${n0(ODO.odo)} · OIL ${ODO.ol==null?'--':ODO.ol>=0?'IN '+n0(ODO.ol):'DUE'}`,L.sx,L.cy+R*0.42); c.fillStyle='#111';
+  c.fillText(ODO.odo==null?'ODO --':`ODO ${n0(ODO.odo)} · OIL ${ODO.ol==null?'--':ODO.ol>=0?'IN '+n0(ODO.ol):'DUE'}`,L.sx,L.cy+R*0.42);
+  { const v=CL.vb, run=(CL.rpmS||0)>400, low=v!=null&&(run?v<12.8:v<12.2), hi=v!=null&&v>15;
+    c.fillStyle=low||hi?CRED:'#111'; c.fillText(`BATT ${v==null?'--':v.toFixed(1)} V`,L.sx,L.cy+R*0.49); }
+  c.fillStyle='#111';
   const gtxt=CL.g?String(CL.g):'N', tip=CL.eg&&CL.g&&CL.eg!==CL.g?(CL.eg>CL.g?' ^':' v')+CL.eg:'';
   clLcd(c,L.sx,L.cy+R*0.6,R*0.5,R*0.16,'GEAR '+gtxt+tip);
   clNeedle(c,L.sx,L.cy,R,ta,0.92); clGlass(c,L.sx,L.cy,R);
