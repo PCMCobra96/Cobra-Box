@@ -103,7 +103,9 @@ void analog_loop() {
     case ADC_CH_VBAT:
       // Nothing on the key-on input (box on USB at the bench) floats to a fake ~20 V: no car reads over 17 V.
       live.vbat = raw * DIV_VBAT;
-      if (live.vbat > 17.0f) live.vbat = NAN;
+      if (live.vbat > 17.0f || live.vbat < 3.0f) live.vbat = NAN;
+      // The PCM's own battery reading wins while it's fresh (no box tap needed).
+      if (live.pcm_vbat_ms && now - live.pcm_vbat_ms < 3000 && live.pcm_vbat > 5.0f) live.vbat = live.pcm_vbat;
       break;
   }
   ch = (ch + 1) % 4;

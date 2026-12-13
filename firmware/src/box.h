@@ -80,7 +80,7 @@ struct Live {
   uint32_t obd_hz = 0;             // PCM readings per second (answers when polling, packets when streaming)
   uint32_t pcm_flags_ms = 0;       // fan / A/C bits last read from PCM RAM 0x1016/0x1017 (then the wire inputs are ignored)
   int knock_all = -1, knock_ctl = -1;   // test bin 1f+ knock counters (RAM 0x13FC/0x13FD), -1 = not read
-  float pcm_vbat = NAN;
+  float pcm_vbat = NAN; uint32_t pcm_vbat_ms = 0;
   float wb_pcm_v = NAN;            // wideband volts as the PCM reads them (IEGR)            // battery volts as the PCM sees them (RAM 0x1088)
   uint32_t qh_ms = 0;              // last QuarterHorse sample (rpm/mph then come from it, 50 per second)
   uint32_t qh_samples = 0;         // samples written to the current QuarterHorse log

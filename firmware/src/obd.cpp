@@ -187,7 +187,7 @@ void decode_packet(const String& line) {
       live.o2b2 = d[4] / 200.0f; break;
     case 5:
       live.imrc_fault = ((d[0] >> 7) & 1) | (((d[1] >> 7) & 1) << 1);
-      live.knock_all = d[2]; live.knock_ctl = d[3]; live.pcm_vbat = d[4] / 16.0f; break;
+      live.knock_all = d[2]; live.knock_ctl = d[3]; live.pcm_vbat = d[4] / 16.0f; live.pcm_vbat_ms = millis(); break;
     case 6:
       iegr_raw(d[0] | (d[1] << 8)); break;
   }
