@@ -458,14 +458,16 @@ void obd_loop() {
       }
       break;
   }
-  if (st != St::Init && st != St::Reset && !live.obd_ok_ms && init_done_ms && now - init_done_ms > 15000) {
+  if (st != St::Init && st != St::Reset && !live.obd_ok_ms && init_done_ms && (int32_t)(now - init_done_ms) > 15000) {
     olog("OBD: no answer from the PCM for 15 s, setting the adapter up again");
     // Fast link never got an answer: after two tries, use the slow plain link until the next power-up.
     if (fast_baud && ++fast_misses >= 2 && !slow_now) { slow_now = true; olog("OBD: fast link got nothing twice, using the slow link this drive"); }
     st = St::Reset; dmr_step = -1; if (dbg_left < 12) dbg_left = 12;
   }
-  if (st != St::Init && live.obd_ok_ms && now - live.obd_ok_ms > 10000 && init_done_ms && now - init_done_ms > 10000) {
-    olog("OBD: no good reading for 10 s (last " + String((now - live.obd_ok_ms) / 1000) + " s ago), setting the adapter up again");
+  // Signed: a reading taken later in this same pass makes obd_ok_ms a few ms newer than 'now', which unsigned
+  // math turned into ~49 days and forced a re-init every ~13 s.
+  if (st != St::Init && live.obd_ok_ms && (int32_t)(now - live.obd_ok_ms) > 10000 && init_done_ms && (int32_t)(now - init_done_ms) > 10000) {
+    olog("OBD: no good reading for 10 s (last " + String((int32_t)(now - live.obd_ok_ms) / 1000) + " s ago), setting the adapter up again");
     if (dbg_left < 12) dbg_left = 12;
     live.obd_ok_ms = 0; st = St::Reset; dmr_step = -1;
   }
