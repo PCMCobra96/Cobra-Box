@@ -419,7 +419,9 @@ body:not(.relays) .relayui{display:none!important}
     <p class="sub" style="margin:4px 0 8px">If the pill says PCM 0/s with the key on, turn on safe mode: the box restarts and talks to the PCM the slow, plain way. Its OBD messages show in the ⚠ list.</p>
     <div class="irow"><button class="toggle" id="osOn" onclick="cmd('obd safe on')">Safe mode on</button><button class="toggle" id="osOff" onclick="cmd('obd safe off')">Fast mode</button></div>
     <p class="sub" style="margin:8px 0 8px">Oil sender input: pick how it's wired on Board 2.</p>
-    <div class="irow"><button class="toggle" id="od1" onclick="cmd('oil div 1')">Straight to the ADC</button><button class="toggle" id="od2" onclick="cmd('oil div 2')">100k / 100k divider</button></div></div>
+    <div class="irow"><button class="toggle" id="od1" onclick="cmd('oil div 1')">Straight to the ADC</button><button class="toggle" id="od2" onclick="cmd('oil div 2')">100k / 100k divider</button></div>
+    <div class="sub" style="margin-top:8px">Match oil to your gauge: engine running, type what the gauge reads. Do it once at idle and once revved for the best match.</div>
+    <div class="irow"><button class="toggle" onclick="oilCal()">Match oil to gauge</button><button class="toggle" onclick="cmd('oil cal reset')">Reset oil scale</button></div></div>
   <div class="card"><div class="lbl">Sensors in the box</div>
     <div class="kv"><span>GPS</span><span id="sGps">--</span><span>Clutch switch</span><span id="sClu">--</span><span>G sensor</span><span id="sImu">--</span></div>
     <p class="sub" style="margin:8px 0 0">The clutch switch sets itself up after about 5 seconds of steady cruising in 3rd, 4th or 5th. Press the pedal here to check it reads "pressed".</p></div>
@@ -620,6 +622,7 @@ async function onDrop(){
   if(liveSt.poll){ clearInterval(liveSt.poll); liveSt.poll=0; }
   await sleep(300); keepLinked(false);
 }
+function oilCal(){ const v=prompt('What does your oil gauge read right now (psi)?'); if(v==null) return; const p=parseFloat(v); if(!(p>=0&&p<=150)){ toast('Type a number like 45'); return; } cmd('oil cal '+p); }
 function cmd(t){
   if(!cCmd){toast('Not connected');return Promise.resolve()}
   writing=writing.then(()=>cCmd.writeValue(new TextEncoder().encode(t))).catch(e=>err('Send failed: '+errTxt(e)));

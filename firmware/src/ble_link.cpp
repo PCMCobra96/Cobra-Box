@@ -156,6 +156,24 @@ void handle(String cmd) {
     else evt("err:interval 250-20000 mi");
     return;
   }
+  // "oil cal <psi>": what the oil gauge reads right now. One point keeps the sender's 0 psi voltage and fixes the
+  // scale; a second point at least 15 psi away fits both. "oil cal reset" goes back to 0.5 V = 0, 4.5 V = 100 psi.
+  if (cmd == "oil cal reset") { settings.oil_v0 = 0.5f; settings.oil_k = 25.0f; settings.oil_cv = settings.oil_cp = NAN; settings_save(); evt("msg:Oil scale reset"); return; }
+  if (cmd.startsWith("oil cal ")) {
+    float p = cmd.substring(8).toFloat(), v = live.oil_v;
+    if (isnan(v) || v < 0.3f || p < 0 || p > 150) { evt("err:No oil signal to match (or psi out of range)"); return; }
+    String m;
+    if (!isnan(settings.oil_cv) && fabsf(p - settings.oil_cp) >= 15.0f && fabsf(v - settings.oil_cv) > 0.1f) {
+      settings.oil_k = (p - settings.oil_cp) / (v - settings.oil_cv); settings.oil_v0 = v - p / settings.oil_k;
+      m = "Oil matched from 2 points";
+    } else if (p >= 10.0f && v - settings.oil_v0 > 0.1f) {
+      settings.oil_k = p / (v - settings.oil_v0);
+      m = "Oil matched (rev it to a different pressure and match again to finish)";
+    } else { evt("err:Match the oil at idle or above (10 psi or more)"); return; }
+    settings.oil_cv = v; settings.oil_cp = p; settings_save();
+    evt("msg:" + m + ": " + String(settings.oil_v0, 2) + " V = 0 psi, " + String(settings.oil_k, 1) + " psi per volt");
+    return;
+  }
   if (cmd.startsWith("oil div ")) { float d = cmd.substring(8).toFloat(); if (d >= 1 && d <= 4) { settings.oil_div = d; settings_save(); evt("msg:Oil input divider set to " + String(d, 1)); } return; }
   // "obd safe on|off": slow, plain polling (the way it ran before the fast link), for when the fast link won't talk.
   if (cmd.startsWith("obd safe ")) { settings.obd_safe = cmd.endsWith("on"); settings_save(); evt(String("msg:OBD safe mode ") + (settings.obd_safe ? "on" : "off") + ", restarting the box"); delay(300); ESP.restart(); return; }

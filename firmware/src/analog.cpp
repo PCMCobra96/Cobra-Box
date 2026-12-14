@@ -87,7 +87,8 @@ void analog_loop() {
     }
     case ADC_CH_OIL: {
       float v = raw * settings.oil_div;
-      live.oil_psi = (v < 0.3f) ? NAN : max(0.0f, (v - 0.5f) * 25.0f);  // 0.5 V = 0 psi, 4.5 V = 100 psi
+      live.oil_v = isnan(live.oil_v) ? v : live.oil_v + 0.2f * (v - live.oil_v);
+      live.oil_psi = (v < 0.3f) ? NAN : max(0.0f, (v - settings.oil_v0) * settings.oil_k);  // default 0.5 V = 0, 4.5 V = 100 psi
       break;
     }
     case ADC_CH_WB: {

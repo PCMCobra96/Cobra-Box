@@ -86,6 +86,7 @@ struct Live {
   uint32_t qh_samples = 0;         // samples written to the current QuarterHorse log
   // Analog
   float fuel_v = NAN, oil_psi = NAN, wb_v = NAN, afr = NAN, vbat = NAN;
+  float oil_v = NAN;               // oil input volts (smoothed), for matching the gauge
   float fuel_fast = NAN, fuel_noise = NAN;  // quick fuel sender average + raw spread (3 s), to spot a floating input
   float v5 = NAN;                  // box 5 V rail (ADC 2 A1), for the ratiometric fuel pressure sender
   // Wideband source: the PCM's own IEGR reading (QuarterHorse 0xC1A4 or OBD memory read of register 0x01A4)
@@ -224,6 +225,8 @@ struct Settings {
   float mpg_avg = NAN;                           // long-run average from pump fill-ups
   int fill_count = 0;
   int tune_slot = 0;                             // F3 dial position, set from the phone
+  float oil_v0 = 0.5f, oil_k = 25.0f;            // oil sender: volts at 0 psi, psi per volt (fit from 'oil cal <gauge psi>')
+  float oil_cv = NAN, oil_cp = NAN;               // last calibration point (volts, psi)
   float oil_div = 1.0f;                          // oil input divider: 1 = wired straight to the ADC, 2 = 100k/100k
   bool obd_safe = false;                         // true: 9600 baud polling only (no fast link, no streaming)
   bool wb_tap = false;                           // wideband wire tapped into the box ADC (default no: PCM register 0x1A4)
