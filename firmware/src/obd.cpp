@@ -408,7 +408,18 @@ void obd_loop() {
       }
       break;
     case St::Waiting:
-      if (prompt || now - sent_ms > 400) {
+      // A reply that comes in after its timeout used to be taken as the answer to the NEXT request, which put
+      // every reply one request late from then on. Only accept a prompt whose reply matches what was asked.
+      if (prompt && now - sent_ms < 1000) {
+        String u = rx; u.toUpperCase();
+        static const uint16_t DMR_ADDR[] = {0, 0x1014, 0x0482, 0x0952, 0x13FC, 0x01A4, 0};
+        char key[8] = "";
+        if (dmr_step >= 0) { if (DMR_ADDR[dmr_step]) snprintf(key, sizeof key, "63%04X", DMR_ADDR[dmr_step]); else strcpy(key, "OK"); }
+        else if (pending_pid) snprintf(key, sizeof key, "41%02X", pending_pid);
+        bool refused = u.indexOf("NODATA") >= 0 || u.indexOf('?') >= 0 || u.indexOf(dmr_step >= 0 ? "7F23" : "7F01") >= 0 || u.indexOf("ERROR") >= 0;
+        if (key[0] && u.indexOf(key) < 0 && !refused) { rx = rx.substring(rx.lastIndexOf('>') + 1); break; }   // stale reply: keep waiting
+      }
+      if (prompt || now - sent_ms > 1000) {
         rx.toUpperCase();
         dbg(rx);
         if (dmr_step >= 0) {
@@ -442,7 +453,10 @@ void obd_loop() {
     if (fast_baud && ++fast_misses >= 2 && !slow_now) { slow_now = true; olog("OBD: fast link got nothing twice, using the slow link this drive"); }
     st = St::Reset; dmr_step = -1; if (dbg_left < 12) dbg_left = 12;
   }
-  if (st != St::Init && live.obd_ok_ms && now - live.obd_ok_ms > 10000) { live.obd_ok_ms = 0; st = St::Reset; dmr_step = -1; }
+  if (st != St::Init && live.obd_ok_ms && now - live.obd_ok_ms > 10000) {
+    olog("OBD: no good reading for 10 s, setting the adapter up again");
+    live.obd_ok_ms = 0; st = St::Reset; dmr_step = -1;
+  }
 }
 
 // From the phone: read codes, or clear them (engine must be off, key on).
