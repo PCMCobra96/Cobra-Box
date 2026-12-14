@@ -56,12 +56,12 @@ bool dmr_got = false;
 
 const char* INIT_CMDS[] = {"ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATAT2", "ATSP1", "01001"};
 constexpr int N_INIT = sizeof(INIT_CMDS) / sizeof(INIT_CMDS[0]);
-// Polling order: RPM every other request.
-const uint8_t OTHERS[] = {0x0D, 0x11, 0x10, 0x0D, 0x11, 0x04, 0x0D, 0x11, 0x0E, 0x0D, 0x11, 0x05, 0x0F, 0x06, 0x07, 0x08, 0x09, 0x14, 0x18};
+// Polling order: RPM, speed, RPM, speed, other (RPM and speed each get 2 of every 5 requests).
+const uint8_t OTHERS[] = {0x11, 0x10, 0x11, 0x04, 0x11, 0x0E, 0x11, 0x05, 0x0F, 0x06, 0x07, 0x08, 0x09, 0x14, 0x18};
 constexpr int N_OTHERS = sizeof(OTHERS);
-const uint8_t WOT_OTHERS[] = {0x0D, 0x11, 0x10, 0x0E};
+const uint8_t WOT_OTHERS[] = {0x11, 0x10, 0x0E};
 int other_i = 0;
-bool rpm_turn = true;
+uint8_t poll_slot = 0;
 uint8_t pending_pid = 0;
 
 // Rapid packets: {RAM address, length} x up to 5 bytes per packet. Words are little endian.
@@ -277,10 +277,11 @@ void request_next() {
     polls_since_wb = 0; dmr_seq = SEQ_WB; dmr_len = sizeof(SEQ_WB); dmr_pos = 0; dmr_step = dmr_seq[0];
   }
   if (dmr_step >= 0) { send(DMR_STEPS[dmr_step]); pending_pid = 0; st = St::Waiting; return; }
-  if (rpm_turn) pending_pid = 0x0C;
-  else if (live.wot) pending_pid = WOT_OTHERS[other_i++ % 4];
+  if (poll_slot == 0 || poll_slot == 2) pending_pid = 0x0C;
+  else if (poll_slot == 1 || poll_slot == 3) pending_pid = 0x0D;
+  else if (live.wot) pending_pid = WOT_OTHERS[other_i++ % sizeof(WOT_OTHERS)];
   else { pending_pid = OTHERS[other_i % N_OTHERS]; other_i++; }
-  rpm_turn = !rpm_turn;
+  poll_slot = (poll_slot + 1) % 5;
   char c[8]; snprintf(c, sizeof c, "01%02X1", pending_pid);
   send(c);
   st = St::Waiting;
