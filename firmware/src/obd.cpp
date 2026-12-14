@@ -226,7 +226,9 @@ void baud_scan() {
     String hx; for (int i = 0; i < (int)got.length() && i < 16; i++) { char b[4]; snprintf(b, sizeof b, "%02X ", (uint8_t)got[i]); hx += b; }
     String txt = got; txt.replace("\r", "|"); txt.replace("\n", "");
     olog("OBD baud scan " + String(r) + " -> " + (got.length() ? txt + "  [" + hx + "]" : String("(nothing)")));
-    if (got.indexOf("ELM") >= 0 || got.indexOf("STN") >= 0) { base_baud = r; olog("OBD: adapter answers at " + String(r)); return; }
+    if (got.indexOf("ELM") >= 0 || got.indexOf("STN") >= 0 || got.indexOf("STOPPED") >= 0 || got.indexOf('>') >= 0) {
+      base_baud = r; olog("OBD: adapter answers at " + String(r)); return;
+    }
   }
   base_baud = 9600; obd.updateBaudRate(9600);
   olog("OBD: no clean answer at any rate (wiring, ground or a damaged adapter)");
@@ -346,10 +348,25 @@ void obd_loop() {
 
   switch (st) {
     case St::Reset:
-      // The adapter may still be at 115200 from before a box reset: send ATZ at both rates.
-      obd.updateBaudRate(115200); obd.print("\rATZ\r"); obd.flush(); delay(30);
+      // The adapter keeps its 12 V while the box restarts, so it can still be at 115200 and still streaming
+      // (ATMA). A bare CR stops the stream ("STOPPED >"); only then will it take ATZ, which puts it back to 9600.
+      for (uint32_t r : {115200u, 9600u}) {
+        obd.updateBaudRate(r); delay(10);
+        obd.print('\r'); obd.flush(); delay(150);
+        while (obd.available()) obd.read();
+        obd.print("ATZ\r"); obd.flush(); delay(r == 115200u ? 50 : 30);
+      }
+      delay(1000);                                   // ATZ: ~1 s before it answers again
+      obd.updateBaudRate(9600); while (obd.available()) obd.read();
       fast_baud = 0; mode = Mode::Poll;
-      if (!scanned) { delay(1200); baud_scan(); scanned = true; }   // once per power-up (ATZ takes ~1 s)
+      if (!scanned) {                                // once per power-up
+        baud_scan(); scanned = true;
+        if (base_baud != 9600) {                     // found it at another rate (left over from streaming): reset it to 9600
+          obd.updateBaudRate(base_baud); obd.print('\r'); obd.flush(); delay(150); while (obd.available()) obd.read();
+          obd.print("ATZ\r"); obd.flush(); delay(1200);
+          baud_scan();
+        }
+      }
       obd.updateBaudRate(base_baud);
       rapid_off = false; rapid_fails = 0;
       init_step = 0; init_done_ms = 0; send(INIT_CMDS[0]); st = St::Init; break;
