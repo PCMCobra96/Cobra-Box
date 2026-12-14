@@ -420,6 +420,8 @@ void ble_loop() {
   if (millis() - last_live >= 50) {
     last_live = millis(); tick++;
     send_g();
-    if (!(tick & 1)) { if (tick & 2) send_frame(0); else { send_frame(other); other = other % 5 + 1; } }
+    // Frame A (engine values) 10 times a second, G (RPM/MPH/G) 20 times; the slow frames take turns 5 times a second.
+    if (!(tick & 1)) send_frame(0);
+    else if ((tick & 3) == 1) { send_frame(other); other = other % 5 + 1; }
   }
 }
