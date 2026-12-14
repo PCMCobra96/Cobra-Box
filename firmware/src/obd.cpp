@@ -28,7 +28,9 @@ int dbg_left = 40;
 int fast_misses = 0; bool slow_now = false;   // automatic fallback to the slow link this power-up
 String last_cmd;
 uint32_t init_done_ms = 0;
-uint32_t fast_baud = 0;            // 0 = still at 9600
+uint32_t fast_baud = 0;            // 0 = still at the base rate
+uint32_t base_baud = 9600;         // rate the adapter answers at after reset (found by baud_scan)
+bool scanned = false;
 uint32_t count = 0, count_ms = 0;  // readings in the current second
 int rapid_fails = 0;               // stream setups that got nothing
 bool rapid_off = false;            // gave up on streaming until the next reset
@@ -86,8 +88,9 @@ void olog(const String& s) { Serial.println(s); ble_evt("obd:" + s); }
 void dbg(String r) {
   if (dbg_left <= 0) return;
   dbg_left--;
+  String hx; for (int i = 0; i < (int)r.length() && i < 12; i++) { char b[4]; snprintf(b, sizeof b, "%02X ", (uint8_t)r[i]); hx += b; }
   r.replace("\r", "|");
-  olog("OBD " + last_cmd + " -> " + (r.length() ? r : String("(nothing)")));
+  olog("OBD " + last_cmd + " -> " + (r.length() ? r + "  [" + hx + "]" : String("(nothing)")));
 }
 
 int hexb(const String& s, int i) { return strtol(s.substring(i, i + 2).c_str(), nullptr, 16); }
@@ -210,6 +213,25 @@ void build_rapid_cmds() {
   rapid_cmds[n_rapid++] = "2A040102030405061";   // send packets 1-6 at the Type A rate
 }
 
+// Find the rate the adapter answers at: ATI at each common rate, logged raw (text + hex) for diagnosis.
+// Picks the first rate whose reply has "ELM" or "STN". Keeps 9600 if none does.
+void baud_scan() {
+  const uint32_t R[] = {9600, 38400, 115200, 19200, 57600, 230400};
+  for (uint32_t r : R) {
+    obd.updateBaudRate(r); delay(20);
+    while (obd.available()) obd.read();
+    obd.print("\rATI\r"); obd.flush();
+    String got; uint32_t t = millis();
+    while (millis() - t < 400 && got.indexOf('>') < 0) { if (obd.available()) got += (char)obd.read(); }
+    String hx; for (int i = 0; i < (int)got.length() && i < 16; i++) { char b[4]; snprintf(b, sizeof b, "%02X ", (uint8_t)got[i]); hx += b; }
+    String txt = got; txt.replace("\r", "|"); txt.replace("\n", "");
+    olog("OBD baud scan " + String(r) + " -> " + (got.length() ? txt + "  [" + hx + "]" : String("(nothing)")));
+    if (got.indexOf("ELM") >= 0 || got.indexOf("STN") >= 0) { base_baud = r; olog("OBD: adapter answers at " + String(r)); return; }
+  }
+  base_baud = 9600; obd.updateBaudRate(9600);
+  olog("OBD: no clean answer at any rate (wiring, ground or a damaged adapter)");
+}
+
 // Adapter to 115200 baud. STBR: adapter says OK at 9600, switches, sends its ID at the new rate and waits
 // ~75 ms for a carriage return from us; without it, it goes back to 9600 by itself.
 bool switch_baud() {
@@ -228,7 +250,7 @@ bool switch_baud() {
   String r2; t = millis();
   while (millis() - t < 300 && r2.indexOf('>') < 0) { if (obd.available()) r2 += (char)obd.read(); }
   if (r2.indexOf("OK") >= 0 || r2.indexOf('>') >= 0) { fast_baud = B; olog("OBD: adapter at 115200 baud"); return true; }
-  obd.updateBaudRate(9600); delay(150); obd.print('\r'); delay(50);
+  obd.updateBaudRate(base_baud); delay(150); obd.print('\r'); delay(50);
   while (obd.available()) obd.read();
   olog("OBD: 115200 handshake failed, back to 9600");
   return false;
@@ -292,6 +314,7 @@ String obd_mode_text() {
   return String(mode == Mode::Stream ? "stream " : "poll ") + String(live.obd_hz) + "/s" + (fast_baud ? "" : " 9600");
 }
 int obd_mode() { return mode == Mode::Stream ? 1 : 0; }
+void obd_rescan() { scanned = false; st = St::Reset; }
 void obd_stream_retry() { rapid_off = false; rapid_fails = 0; }
 
 void obd_loop() {
@@ -325,7 +348,9 @@ void obd_loop() {
     case St::Reset:
       // The adapter may still be at 115200 from before a box reset: send ATZ at both rates.
       obd.updateBaudRate(115200); obd.print("\rATZ\r"); obd.flush(); delay(30);
-      obd.updateBaudRate(9600); fast_baud = 0; mode = Mode::Poll;
+      fast_baud = 0; mode = Mode::Poll;
+      if (!scanned) { delay(1200); baud_scan(); scanned = true; }   // once per power-up (ATZ takes ~1 s)
+      obd.updateBaudRate(base_baud);
       rapid_off = false; rapid_fails = 0;
       init_step = 0; init_done_ms = 0; send(INIT_CMDS[0]); st = St::Init; break;
     case St::Init:
@@ -336,7 +361,8 @@ void obd_loop() {
       }
       break;
     case St::Baud:
-      if (!fast_baud && !settings.obd_safe && !slow_now) switch_baud();
+      if (base_baud >= 115200) fast_baud = base_baud;
+      else if (!fast_baud && !settings.obd_safe && !slow_now) switch_baud();
       rx = ""; st = St::Idle; break;
     case St::Idle:
       if (dtc_req && dmr_step < 0) { start_dtc(); break; }

@@ -202,6 +202,7 @@ void handle(String cmd) {
   if (cmd == "dtc") { evt(obd_dtc(false)); return; }
   if (cmd == "dtc clear") { evt(obd_dtc(true)); return; }
   if (cmd == "mark") { evt("mark:" + qh_mark()); return; }
+  if (cmd == "obd scan") { obd_rescan(); evt("msg:OBD adapter speed scan started"); return; }
   if (cmd == "obd stream") { obd_stream_retry(); evt("msg:PCM streaming will be tried again"); return; }
   if (cmd.startsWith("qh ")) { evt("msg:" + qh_cmd(cmd.substring(3))); return; }   // qh start | qh stop | qh status
   if (cmd.startsWith("loc ")) {   // "loc <lat> <lon>" from the phone, about once a second: route in the log when there is no GPS board
