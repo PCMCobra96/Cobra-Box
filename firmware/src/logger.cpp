@@ -205,3 +205,76 @@ bool log_delete(const String& name) {
   if (!sd_ok || name.indexOf("..") >= 0 || ("/logs/" + name) == cur || (live.clip_on && ("/logs/" + name) == clip_name)) return false;
   return SD.remove("/logs/" + name);
 }
+
+// ---- Fuel sender volts from the drive logs ("fuel from logs") ----
+// Average fuel_sender_v over rows with the engine running (rpm > 400), skipping each file's first 60 s (the box's
+// sender average starts from cold). Reads at most 256 KB per file (start of the oldest, end of the newest),
+// feeding the watchdog, so it takes a few seconds at most.
+#include <esp_task_wdt.h>
+namespace {
+int csv_col(const String& hdr, const char* name) {
+  int col = 0, a = 0;
+  while (a <= (int)hdr.length()) {
+    int b = hdr.indexOf(',', a); if (b < 0) b = hdr.length();
+    if (hdr.substring(a, b) == name) return col;
+    col++; a = b + 1;
+  }
+  return -1;
+}
+String csv_field(const String& line, int col) {
+  int a = 0;
+  for (int i = 0; i < col; i++) { a = line.indexOf(',', a); if (a < 0) return ""; a++; }
+  int b = line.indexOf(',', a); if (b < 0) b = line.length();
+  return line.substring(a, b);
+}
+// from_end: average only the last 3 minutes of what was read
+bool fuel_avg(const String& path, bool from_end, float& out) {
+  File r = SD.open(path, FILE_READ);
+  if (!r) return false;
+  String hdr = r.readStringUntil('\n'); hdr.trim();
+  int ct = csv_col(hdr, "time_s"), cr = csv_col(hdr, "rpm"), cf = csv_col(hdr, "fuel_sender_v");
+  if (ct < 0 || cr < 0 || cf < 0) { r.close(); return false; }
+  const uint32_t MAXB = 256 * 1024;
+  if (from_end && r.size() > MAXB) { r.seek(r.size() - MAXB); r.readStringUntil('\n'); }
+  uint32_t start = r.position();
+  static float tv[2000]; static float vv[2000]; int n = 0;
+  while (r.available() && r.position() - start < MAXB) {
+    String ln = r.readStringUntil('\n');
+    if ((n & 63) == 0) esp_task_wdt_reset();
+    float t = csv_field(ln, ct).toFloat(), rpm = csv_field(ln, cr).toFloat();
+    String fs = csv_field(ln, cf);
+    if (t < 60 || rpm < 400 || !fs.length()) continue;
+    float v = fs.toFloat(); if (v <= 0.05f || v > 12) continue;
+    if (n < 2000) { tv[n] = t; vv[n] = v; n++; }
+    else { memmove(tv, tv + 1, sizeof(float) * 1999); memmove(vv, vv + 1, sizeof(float) * 1999); tv[1999] = t; vv[1999] = v; }
+  }
+  r.close();
+  if (n < 50) return false;
+  double sum = 0; int k = 0;
+  float tend = tv[n - 1];
+  for (int i = 0; i < n; i++) if (!from_end || tv[i] >= tend - 180) { sum += vv[i]; k++; }
+  if (k < 20) return false;
+  out = sum / k;
+  return true;
+}
+}  // namespace
+
+bool log_fuel_scan(float& v_first, String& n_first, float& v_last, String& n_last, String& note) {
+  if (!sd_ok) { note = "no SD card"; return false; }
+  if (f) f.flush();
+  int nums[200]; int n = 0;
+  File dir = SD.open("/logs");
+  for (File e = dir.openNextFile(); e && n < 200; e = dir.openNextFile()) {
+    String nm = e.name(); int sl = nm.lastIndexOf('/'); if (sl >= 0) nm = nm.substring(sl + 1);
+    if (!e.isDirectory() && nm.startsWith("drive_") && nm.endsWith(".csv") && e.size() > 20000) nums[n++] = nm.substring(6, 10).toInt();
+    e.close();
+  }
+  if (!n) { note = "no drive logs with engine data on the card"; return false; }
+  for (int i = 1; i < n; i++) { int x = nums[i], j = i - 1; while (j >= 0 && nums[j] > x) { nums[j + 1] = nums[j]; j--; } nums[j + 1] = x; }
+  char p[32]; int i1 = -1, i2 = -1;
+  for (int i = 0; i < n && i1 < 0; i++) { snprintf(p, sizeof p, "/logs/drive_%04d.csv", nums[i]); if (fuel_avg(p, false, v_first)) { i1 = i; n_first = p + 6; } }
+  for (int i = n - 1; i > i1 && i2 < 0; i--) { snprintf(p, sizeof p, "/logs/drive_%04d.csv", nums[i]); if (fuel_avg(p, true, v_last)) { i2 = i; n_last = p + 6; } }
+  if (i1 < 0) { note = "no log has a minute or more of engine running with a sender reading"; return false; }
+  if (i2 < 0) { note = "only one usable drive log (" + n_first + "); drive once more and try again"; return false; }
+  return true;
+}

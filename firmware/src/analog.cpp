@@ -88,7 +88,7 @@ void analog_loop() {
     case ADC_CH_OIL: {
       float v = raw * settings.oil_div;
       live.oil_v = isnan(live.oil_v) ? v : live.oil_v + 0.2f * (v - live.oil_v);
-      live.oil_psi = (v < 0.3f) ? NAN : max(0.0f, (v - settings.oil_v0) * settings.oil_k);  // default 0.5 V = 0, 4.5 V = 100 psi
+      live.oil_psi = (v < 0.3f) ? NAN : max(0.0f, (v - settings.oil_v0) * settings.oil_k);  // default 0.5 V = 0, 4.5 V = 150 psi
       break;
     }
     case ADC_CH_WB: {
@@ -107,7 +107,7 @@ void analog_loop() {
       live.vbat = raw * DIV_VBAT;
       if (live.vbat > 17.0f || live.vbat < 3.0f) live.vbat = NAN;
       // The PCM's own battery reading wins while it's fresh (no box tap needed).
-      if (live.pcm_vbat_ms && now - live.pcm_vbat_ms < 6000 && live.pcm_vbat > 5.0f) live.vbat = live.pcm_vbat;
+      if (live.pcm_vbat_ms && now - live.pcm_vbat_ms < 10000 && live.pcm_vbat > 5.0f && live.pcm_vbat < 17.0f) live.vbat = live.pcm_vbat;
       break;
   }
   ch = (ch + 1) % 4;

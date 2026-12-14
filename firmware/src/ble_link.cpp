@@ -63,16 +63,25 @@ void set_chunk(uint16_t h) {
   if (c != live_chunk) { live_chunk = c; Serial.printf("BLE: data pieces %d bytes (link %u)\n", c, h); }
 }
 
+// Ask for a 15-30 ms connection interval (iOS's fastest; its default is ~30-50 ms) and a 4 s supervision
+// timeout, so frames and music button presses go out with less delay and a short dropout doesn't drop the link.
+void fast_params(uint16_t h) {
+  NimBLEServer* srv = NimBLEDevice::getServer();
+  if (srv) srv->updateConnParams(h, 12, 24, 0, 400);
+}
+
+bool media_press(const String& what);
+
 class ServerCB : public NimBLEServerCallbacks {
   // Ask the phone to pair (passkey) right away. iOS/Bluefy doesn't always start pairing on its own, and
   // without it the encrypted LIVE/EVT/FILE notifications never flow even though the link shows connected.
   void onConnect(NimBLEServer* srv, ble_gap_conn_desc* desc) override {
     connected = true;
     Serial.printf("BLE: connect handle %u, %u links\n", desc->conn_handle, (unsigned)srv->getConnectedCount());
+    // Connection speed-up waits until the link is encrypted: asking for new timing in the middle of pairing
+    // can make iOS give up on the link (and then on the pairing).
     if (!desc->sec_state.encrypted) NimBLEDevice::startSecurity(desc->conn_handle);
-    // Ask for a 15-30 ms connection interval (iOS's fastest; its default is ~30-50 ms) and a 4 s supervision
-    // timeout, so frames go out with less delay and a short dropout doesn't drop the link.
-    srv->updateConnParams(desc->conn_handle, 12, 24, 0, 400);
+    else fast_params(desc->conn_handle);
     NimBLEDevice::startAdvertising();   // iOS keeps the media-remote link open; keep advertising so Bluefy still finds the box
   }
   // Pairing / encryption result, for chasing "had to Forget it" reports in the serial log.
@@ -80,6 +89,7 @@ class ServerCB : public NimBLEServerCallbacks {
     Serial.printf("BLE: security handle %u encrypted %d bonded %d authenticated %d, %d pairings saved\n", desc->conn_handle,
                   desc->sec_state.encrypted, desc->sec_state.bonded, desc->sec_state.authenticated, NimBLEDevice::getNumBonds());
     if (!desc->sec_state.encrypted) ble_evt("obd:BLE: pairing failed on the box side (phone may need Forget)");
+    else fast_params(desc->conn_handle);
   }
   void onMTUChange(uint16_t, ble_gap_conn_desc* desc) override { if (desc->conn_handle == live_conn) set_chunk(live_conn); }
   void onDisconnect(NimBLEServer* srv, ble_gap_conn_desc* desc) override {
@@ -100,7 +110,10 @@ class LiveCB : public NimBLECharacteristicCallbacks {
 
 class CmdCB : public NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic* c) override {
-    CmdMsg m{}; std::string v = c->getValue();
+    std::string v = c->getValue();
+    // Music buttons go straight out from here instead of waiting for the main loop.
+    if (v.rfind("media ", 0) == 0) { media_press(String(v.c_str() + 6)); return; }
+    CmdMsg m{};
     strncpy(m.s, v.c_str(), sizeof(m.s) - 1);
     xQueueSend(cmdq, &m, 0);
   }
@@ -163,8 +176,8 @@ void handle(String cmd) {
     return;
   }
   // "oil cal <psi>": what the oil gauge reads right now. One point keeps the sender's 0 psi voltage and fixes the
-  // scale; a second point at least 15 psi away fits both. "oil cal reset" goes back to 0.5 V = 0, 4.5 V = 100 psi.
-  if (cmd == "oil cal reset") { settings.oil_v0 = 0.5f; settings.oil_k = 25.0f; settings.oil_cv = settings.oil_cp = NAN; settings_save(); evt("msg:Oil scale reset"); return; }
+  // scale; a second point at least 15 psi away fits both. "oil cal reset" goes back to 0.5 V = 0, 4.5 V = 150 psi.
+  if (cmd == "oil cal reset") { settings.oil_v0 = 0.5f; settings.oil_k = OIL_K_DEFAULT; settings.oil_cv = settings.oil_cp = NAN; settings_save(); evt("msg:Oil scale reset"); return; }
   if (cmd.startsWith("oil cal ")) {
     float p = cmd.substring(8).toFloat(), v = live.oil_v;
     if (isnan(v) || v < 0.3f || p < 0 || p > 150) { evt("err:No oil signal to match (or psi out of range)"); return; }
@@ -202,6 +215,27 @@ void handle(String cmd) {
       settings.fp_v = v; settings.fp_f = f;
     }
     settings_save(); evt("msg:" + m); return;
+  }
+  // "fuel from logs [full_frac] [now_frac]": the tank was full at the first good drive log and is at now_frac
+  // (default 1 and 0.75) at the end of the newest one. Fits the sender's empty/full volts from those two readings.
+  if (cmd.startsWith("fuel from logs")) {
+    String r = cmd.substring(14); r.trim();
+    float f1 = 1.0f, f2 = 0.75f;
+    if (r.length()) { f1 = r.toFloat(); int sp = r.indexOf(' '); if (sp > 0) f2 = r.substring(sp + 1).toFloat(); }
+    f1 = constrain(f1, 0.0f, 1.0f); f2 = constrain(f2, 0.0f, 1.0f);
+    float v1, v2; String n1, n2, note;
+    evt("msg:Reading the fuel sender from the drive logs...");
+    if (!log_fuel_scan(v1, n1, v2, n2, note)) { evt("err:Fuel from logs: " + note); return; }
+    String m = "Fuel logs: " + n1 + " " + n(v1, 3) + " V (tank " + n(f1 * 100, 0) + "%), " + n2 + " " + n(v2, 3) + " V (tank " + n(f2 * 100, 0) + "%)";
+    Serial.println(m);
+    if (fabsf(f1 - f2) < 0.1f || fabsf(v1 - v2) < 0.03f) { evt("err:" + m + ". The sender barely changed, so the gauge can't be fit from these (check the sender wire)"); return; }
+    float b = (v1 - v2) / (f1 - f2);
+    settings.fuel_v_empty = v2 - b * f2; settings.fuel_v_full = settings.fuel_v_empty + b;
+    settings.fp_v = v2; settings.fp_f = f2;
+    settings.tank_gal_at_fill = f2 * TANK_GALLONS + settings.gal_used_since_fill;
+    settings_save();
+    evt("msg:" + m + ". Sender set: " + n(settings.fuel_v_empty, 2) + " V empty, " + n(settings.fuel_v_full, 2) + " V full" + (b < 0 ? " (reads backwards: lower volts = more fuel)" : ""));
+    return;
   }
   if (cmd == "fuel cal clear") { settings.fp_v = NAN; settings.fuel_v_empty = NAN; settings.fuel_v_full = NAN; settings_save(); evt("msg:Fuel sender learning cleared"); return; }
   if (cmd == "cal fuel empty") { settings.fuel_v_empty = live.fuel_v; settings_save(); evt("msg:empty = " + n(live.fuel_v, 3) + " V"); return; }
@@ -318,10 +352,10 @@ void send_frame(int frame) {
         ",\"obd\":" + String(live.obd_ok_ms && millis() - live.obd_ok_ms < 2000 ? 1 : 0) +
         // oh: PCM readings per second, om: 0 polling / 1 streaming, qh: QuarterHorse 0 none / 1 connected / 2 logging, qn: samples in its log
         ",\"oh\":" + String(live.obd_hz) + ",\"om\":" + String(obd_mode()) + ",\"qh\":" + String(qh_logging() ? 2 : (live.qh_ms && millis() - live.qh_ms < 2000) ? 1 : 0) +
-        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + ",\"od\":" + String(settings.oil_div, 1) + ",\"os\":" + String(settings.obd_safe ? 1 : 0) + "}";
+        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + ",\"ov\":" + n(live.oil_v, 2) + ",\"od\":" + String(settings.oil_div, 1) + ",\"os\":" + String(settings.obd_safe ? 1 : 0) + "}";
   } else {
     s = "{\"f\":\"B\",\"mpg\":" + n(live.mpg_inst, 1) + ",\"trip\":" + n(live.mpg_trip, 1) + ",\"mi\":" + n(live.trip_miles, 1) +
-        ",\"gal\":" + n(live.fuel_gal, 1) + ",\"fv\":" + n(live.fuel_v, 2) + ",\"vb\":" + n(live.vbat, 1) +
+        ",\"gal\":" + n(live.fuel_gal, 1) + ",\"fv\":" + n(live.fuel_v, 2) + ",\"ff\":" + n(live.fuel_fast, 2) + ",\"vb\":" + n(live.vbat, 1) +
         ",\"sf\":" + String(live.shift_from) + ",\"st\":" + String(live.shift_to) + ",\"sr\":" + n(live.shift_rpm, 0) +
         ",\"sn\":" + String(live.shift_count) + ",\"park\":" + String(relays_park_on() ? 1 : 0) + ",\"wl\":" + String(relays_win_pct(0)) + ",\"wr\":" + String(relays_win_pct(1)) +
         ",\"flo\":" + String(live.fan_lo ? 1 : 0) + ",\"fhi\":" + String(live.fan_hi ? 1 : 0) + ",\"ac\":" + String(live.ac ? 1 : 0) +
@@ -371,13 +405,14 @@ void ble_begin() {
     if (bp.getUChar("bondv", 0) < 2) { NimBLEDevice::deleteAllBonds(); bp.putUChar("bondv", 2); Serial.println("BLE: old pairings cleared (one time)"); }
     bp.end();
   }
+  Serial.printf("BLE: %d pairings saved on the box\n", NimBLEDevice::getNumBonds());
 
   NimBLEServer* srv = NimBLEDevice::createServer();
   srv->setCallbacks(new ServerCB());
   NimBLEService* svc = srv->createService(SVC);
   cLive = svc->createCharacteristic(LIVE, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ_ENC);
   cLive->setCallbacks(new LiveCB());
-  NimBLECharacteristic* cCmd = svc->createCharacteristic(CMD, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN);
+  NimBLECharacteristic* cCmd = svc->createCharacteristic(CMD, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN);
   cCmd->setCallbacks(new CmdCB());
   cEvt = svc->createCharacteristic(EVT, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ_ENC);
   cFile = svc->createCharacteristic(FILEC, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ_ENC);

@@ -104,8 +104,14 @@ void settings_load() {
   settings.tire_revs_mile = prefs.getFloat("tire", DEFAULT_TIRE_REVS_PER_MILE);
   settings.passkey = prefs.getUInt("pass", settings.passkey);
   settings.oil_div = prefs.getFloat("oildiv", 1.0f);
-  settings.oil_v0 = prefs.getFloat("oilv0", 0.5f); settings.oil_k = prefs.getFloat("oilk", 25.0f);
+  settings.oil_v0 = prefs.getFloat("oilv0", 0.5f); settings.oil_k = prefs.getFloat("oilk", OIL_K_DEFAULT);
   settings.oil_cv = prefs.getFloat("oilcv", NAN); settings.oil_cp = prefs.getFloat("oilcp", NAN);
+  // Dec 14: the Dec 13 car readings (gauge ~50 psi at 1.70-1.94 V on the box) fit a 0-150 psi sender, not 0-100.
+  // Move the old 100 psi default over once, unless the scale was already matched to the gauge.
+  if (prefs.getUChar("oilmig", 0) < 1) {
+    if (isnan(settings.oil_cv) && fabsf(settings.oil_k - 25.0f) < 0.01f) { settings.oil_k = OIL_K_DEFAULT; settings.oil_v0 = 0.5f; prefs.putFloat("oilk", settings.oil_k); }
+    prefs.putUChar("oilmig", 1);
+  }
   settings.obd_safe = prefs.getBool("obdsafe", false);
   settings.tune_slot = prefs.getInt("slot", 0);
   settings.miles_since_fill = prefs.getFloat("mfill", 0);

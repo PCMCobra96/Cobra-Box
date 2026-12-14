@@ -240,8 +240,8 @@ body:not(.relays) .relayui{display:none!important}
   </div>
     <div class="g2 tiles">
       <div class="card tile" onclick="show('fuel')"><div class="lbl">MPG</div><div class="v num" id="mpg">--</div><div class="sub">trip <b id="trip">--</b> · <b id="tcost">$--</b></div></div>
-      <div class="card tile" onclick="show('fuel')"><div class="lbl">Fuel</div><div class="v num"><span id="gal">--</span><small>gal</small></div><div class="sub"><b id="range">--</b> mi left</div></div>
-      <div class="card tile"><div class="lbl">Oil</div><div class="v num"><span id="oil">--</span><small>psi</small></div><div class="sub" id="fpSub">fuel <b id="fp">--</b> psi</div></div>
+      <div class="card tile" onclick="show('fuel')"><div class="lbl">Fuel</div><div class="v num"><span id="gal">--</span><small>gal</small></div><div class="sub"><b id="range">--</b> mi left</div><div class="sub">sender <b id="fvT">--</b> V</div></div>
+      <div class="card tile"><div class="lbl">Oil</div><div class="v num"><span id="oil">--</span><small>psi</small></div><div class="sub">sender <b id="oilSV">--</b> V</div><div class="sub" id="fpSub">fuel <b id="fp">--</b> psi</div></div>
       <div class="card tile"><div class="lbl">Lambda</div><div class="v num" id="afr">--</div><div class="sub" id="afrSrc"></div></div>
       <div class="card tile"><div class="lbl">Battery</div><div class="v num"><span id="vbD">--</span><small>V</small></div><div class="sub" id="vbSub">--</div></div>
       <div class="card tile" id="knockTile" style="display:none"><div class="lbl">Knock</div><div class="v num" id="knockV">0</div><div class="sub" id="knockSub">counts this drive</div></div>
@@ -411,7 +411,9 @@ body:not(.relays) .relayui{display:none!important}
   <div class="card"><div class="lbl">Fuel sender</div>
     <p class="sub" style="margin:6px 0 0">Tap what your dash fuel gauge shows right now:</p>
     <div class="irow" style="margin-top:8px"><button onclick="cmd('fuel now 0')">E</button><button onclick="cmd('fuel now 0.25')">¼</button><button onclick="cmd('fuel now 0.5')">½</button><button onclick="cmd('fuel now 0.75')">¾</button><button onclick="cmd('fuel now 1')">F</button></div>
-    <p class="sub" style="margin:8px 0 0">Do it once now and once more after the tank drops a quarter or more. Then the box reads the tank itself. Sender now <b id="fv">--</b> V</p></div>
+    <p class="sub" style="margin:8px 0 0">Do it once now and once more after the tank drops a quarter or more. Then the box reads the tank itself. Sender now <b id="fv">--</b> V</p>
+    <p class="sub" style="margin:8px 0 0">Or set it from the drive logs on the card: the first log counts as a full tank, and you say what the gauge shows now.</p>
+    <div class="irow" style="margin-top:8px"><button class="toggle" onclick="fuelFromLogs()">Set gauge from logs</button></div></div>
   <div class="card"><div class="lbl">Wideband transfer</div>
     <div class="irow"><input id="wbs" placeholder="slope 0.1621"><input id="wbo" placeholder="offset 0.499"></div>
     <div class="irow"><button onclick="cmd('wb '+val('wbs')+' '+val('wbo'))">Save</button></div></div>
@@ -420,7 +422,7 @@ body:not(.relays) .relayui{display:none!important}
     <div class="irow"><button class="toggle" id="osOn" onclick="cmd('obd safe on')">Safe mode on</button><button class="toggle" id="osOff" onclick="cmd('obd safe off')">Fast mode</button></div>
     <p class="sub" style="margin:8px 0 8px">Oil sender input: pick how it's wired on Board 2.</p>
     <div class="irow"><button class="toggle" id="od1" onclick="cmd('oil div 1')">Straight to the ADC</button><button class="toggle" id="od2" onclick="cmd('oil div 2')">100k / 100k divider</button></div>
-    <div class="sub" style="margin-top:8px">Match oil to your gauge: engine running, type what the gauge reads. Do it once at idle and once revved for the best match.</div>
+    <div class="sub" style="margin-top:8px">Match oil to your gauge: engine running, type what the gauge reads. Do it once at idle and once revved for the best match. The box assumes a 0-150 psi sender until you do.</div>
     <div class="irow"><button class="toggle" onclick="oilCal()">Match oil to gauge</button><button class="toggle" onclick="cmd('oil cal reset')">Reset oil scale</button></div></div>
   <div class="card"><div class="lbl">Sensors in the box</div>
     <div class="kv"><span>GPS</span><span id="sGps">--</span><span>Clutch switch</span><span id="sClu">--</span><span>G sensor</span><span id="sImu">--</span></div>
@@ -535,7 +537,7 @@ $('setupBtn').onclick=()=>show('setup');
 /* Bluetooth */
 // Connecting: the first time needs a tap (the browser's device picker). After that the page connects by itself
 // when it opens, when it comes back to the front, and after any dropout, retrying until it's back.
-let linking=false, wantLink=false, linkTries=0;
+let linking=false, wantLink=false, linkTries=0, pairFails=0;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const within=(p,ms,what)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error(what+' took too long')),ms))]);
 function setDev(d){ if(dev===d) return; dev=d; dev.addEventListener('gattserverdisconnected',onDrop); }
@@ -562,8 +564,13 @@ async function keepLinked(loud,maxTries=40){
   try{
     for(linkTries=0; wantLink&&!cCmd&&linkTries<maxTries; linkTries++){
       $('connTxt').textContent=linkTries?'Connecting · '+(linkTries+1):'Connecting';
-      try{ await link(); return; }
+      try{ await link(); pairFails=0; return; }
       catch(e){ if(loud&&linkTries===0) err('Connect try failed: '+errTxt(e)); try{dev.gatt.disconnect()}catch(_){}
+                // Connects, then fails at the encrypted step every time = the iPhone and the box disagree about the
+                // pairing. Retrying can't fix that, so stop and say what will.
+                if(/pair|auth|encrypt|insufficient|security|Pairing/i.test(errTxt(e))) pairFails++;
+                if(pairFails>=3){ pairFails=0; wantLink=false; $('connTxt').textContent='Connect';
+                  err('The iPhone and the box lost their pairing. iPhone Settings > Bluetooth > Cobra Box (i) > Forget This Device, then tap Connect and type the passkey.'); break; }
                 if(document.hidden) break; await sleep(Math.min(4000,500+linkTries*500)); }
     }
     if(!cCmd) $('connTxt').textContent=maxTries<40?'Tap to connect':'Connect';
@@ -622,10 +629,15 @@ async function onDrop(){
   if(liveSt.poll){ clearInterval(liveSt.poll); liveSt.poll=0; }
   await sleep(300); keepLinked(false);
 }
+function fuelFromLogs(){ const v=prompt('Full tank at the first drive log. What does the dash gauge show now? (1 = full, 0.75 = three quarters)','0.75'); if(v==null) return; const f=parseFloat(v); if(!(f>=0&&f<=1)){ toast('Type a number from 0 to 1, like 0.75'); return; } cmd('fuel from logs 1 '+f); }
 function oilCal(){ const v=prompt('What does your oil gauge read right now (psi)?'); if(v==null) return; const p=parseFloat(v); if(!(p>=0&&p<=150)){ toast('Type a number like 45'); return; } cmd('oil cal '+p); }
 function cmd(t){
   if(!cCmd){toast('Not connected');return Promise.resolve()}
-  writing=writing.then(()=>cCmd.writeValue(new TextEncoder().encode(t))).catch(e=>err('Send failed: '+errTxt(e)));
+  const b=new TextEncoder().encode(t);
+  // Music buttons skip the line and don't wait for the box to answer: the box presses the key as soon as it hears it.
+  if(t.startsWith('media ')&&cCmd.writeValueWithoutResponse){ cCmd.writeValueWithoutResponse(b).catch(()=>cCmd&&cCmd.writeValue(b).catch(e=>err('Send failed: '+errTxt(e)))); return Promise.resolve(); }
+  // One write at a time, but a write that never finishes can't hold up the rest.
+  writing=writing.then(()=>within(cCmd.writeValue(b),3000,'Sending')).catch(e=>err('Send failed: '+errTxt(e)));
   return writing;
 }
 
@@ -656,7 +668,7 @@ function onLive(txt){
     if(eg&&gg&&eg!==gg) ad.textContent=(eg>gg?'▲ ':'▼ ')+eg+' for MPG';
     const p=Math.min(1,Math.max(0,((d.rpm||0)-3000)/(RPM_SHIFT-3000)));
     const b=$('bar'); b.style.width=(p*100)+'%'; b.style.background=p>.92?'var(--red)':p>.7?'var(--amber)':'var(--green)';
-    $('afr').textContent=fmt(lam(d.afr),2); $('oil').textContent=fmt(d.oil); $('fp').textContent=fmt(d.fp); $('fpSub').style.display=d.fp==null?'none':'';
+    $('afr').textContent=fmt(lam(d.afr),2); $('oil').textContent=fmt(d.oil); $('oilSV').textContent=d.ov==null?'--':Number(d.ov).toFixed(2); $('fp').textContent=fmt(d.fp); $('fpSub').style.display=d.fp==null?'none':'';
     $('afrSrc').textContent=d.afr==null?'':['box tap','from the PCM','from the QuarterHorse'][d.as||0]||'';
     $('spk').textContent=fmt(d.spk,1); $('ect').textContent=fmt(d.ect); $('iat').textContent=fmt(d.iat);
     if(runOpen&&lastC&&lastC.rs===1) $('rSub').textContent=d.rpm?`Launch RPM ${fmt(d.rpm)}`:'';
@@ -669,7 +681,7 @@ function onLive(txt){
     $('fTrip').textContent=fmt(d.mi,1)+' mi · '+fmt(d.trip,1)+' mpg'+(d.tc==null?'':' · $'+fmt(d.tc,2));
     onOdo(d);
     const m=d.ma??d.tm; $('fCpm').textContent=(d.pr!=null&&m)?'$'+(d.pr/m).toFixed(3):'--';
-    $('fv').textContent=fmt(d.fv,2); $('vb').textContent=fmt(d.vb,1); $('vbD').textContent=fmt(d.vb,1);
+    $('fv').textContent=fmt(d.ff??d.fv,2); $('fvT').textContent=fmt(d.ff??d.fv,2); $('vb').textContent=fmt(d.vb,1); $('vbD').textContent=fmt(d.vb,1);
     { const v=d.vb, run=(lastA&&lastA.rpm>350); $('vbSub').textContent=v==null?'--':run?(v>=13.5?'charging':v>=12.8?'charging low':'not charging'):(v>=12.6?'full':v>=12.2?'half':'low');
       $('vbD').style.color=v==null?'':(run?v<12.8:v<12.2)?'#ff6b5b':''; }
     chip('c-fan',d.flo||d.fhi,d.fhi?'amber':'blue'); $('c-fan').textContent=d.fhi?'Fan high':'Fan';

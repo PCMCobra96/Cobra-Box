@@ -14,10 +14,11 @@
 //
 // Polling also reads PCM RAM with mode 23 about once a second for the IMRC (header C4 10 F1 to the PCM).
 #include "box.h"
+#include <esp_task_wdt.h>
 
 namespace {
 HardwareSerial& obd = Serial1;
-enum class St { Reset, Init, Baud, Idle, Waiting, RapidSetup, Stream, Stopping, Dtc };
+enum class St { Reset, Init, Baud, HdrTest, Idle, Waiting, RapidSetup, Stream, Stopping, Dtc };
 enum class Mode { Poll, Stream };
 St st = St::Reset;
 Mode mode = Mode::Poll;
@@ -47,8 +48,13 @@ constexpr int N_DMR = sizeof(DMR_STEPS) / sizeof(DMR_STEPS[0]);
 // ATSH lines only change the adapter's header (no bus traffic), so the quick read costs one bus request.
 const int8_t SEQ_FULL[] = {0, 1, 2, 3, 4, 5, 6, 7};
 const int8_t SEQ_WB[]   = {0, 5, 7};
+// When the PCM answers mode 01 on its own address (header C4 10 F1, checked once after setup), the box keeps
+// that header for everything and the memory reads need no header switches: the wideband is one request.
+const int8_t SEQ_FULL_P[] = {1, 2, 3, 4, 5, 6};
+const int8_t SEQ_WB_P[]   = {5};
+bool phys_hdr = false;     // true = header C4 10 F1 for all requests
+int hdr_step = 0;
 const int8_t* dmr_seq = SEQ_FULL; int dmr_len = sizeof(SEQ_FULL); int dmr_pos = 0;
-int polls_since_wb = 0;
 int dmr_step = -1;
 uint32_t last_dmr = 0;
 int dmr_fail = 0;
@@ -56,12 +62,15 @@ bool dmr_got = false;
 
 const char* INIT_CMDS[] = {"ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATAT2", "ATSP1", "01001"};
 constexpr int N_INIT = sizeof(INIT_CMDS) / sizeof(INIT_CMDS[0]);
-// Polling order: RPM, speed, RPM, speed, other (RPM and speed each get 2 of every 5 requests).
+// Polling order: R = RPM, M = speed, L = wideband (PCM memory read), O = the next of the others.
+// RPM and speed each get 3 of every 9 requests, the wideband 2, everything else shares 1.
+const char SLOTS[] = "RMLRMLRMO";
+constexpr int N_SLOTS = sizeof(SLOTS) - 1;
 const uint8_t OTHERS[] = {0x11, 0x10, 0x11, 0x04, 0x11, 0x0E, 0x11, 0x05, 0x0F, 0x06, 0x07, 0x08, 0x09, 0x14, 0x18};
 constexpr int N_OTHERS = sizeof(OTHERS);
 const uint8_t WOT_OTHERS[] = {0x11, 0x10, 0x0E};
 int other_i = 0;
-uint8_t poll_slot = 0;
+int poll_slot = 0;
 uint8_t pending_pid = 0;
 
 // Rapid packets: {RAM address, length} x up to 5 bytes per packet. Words are little endian.
@@ -169,7 +178,11 @@ void dmr_reply(int step, const String& r) {
   // Register 0x01A4 = IEGR input, where the AEM wideband is wired into the PCM (V = raw / 12800). Untested over OBD.
   if (step == 5 && decode_dmr(r, 0x01A4, b)) { iegr_raw(b[0] | (b[1] << 8)); count++; }
   // 0x1088 = battery volts x16 as the PCM reads them (no box tap needed)
-  if (step == 6 && decode_dmr(r, 0x1088, b)) { live.pcm_vbat = b[0] / 16.0f; live.pcm_vbat_ms = millis(); count++; }
+  if (step == 6 && decode_dmr(r, 0x1088, b)) {
+    live.pcm_vbat = b[0] / 16.0f; live.pcm_vbat_ms = millis(); count++;
+    if (live.pcm_vbat > 5.0f && live.pcm_vbat < 17.0f) live.vbat = live.pcm_vbat;   // show it right away
+    static int vb_logs = 0; if (vb_logs < 3) { vb_logs++; Serial.printf("OBD: PCM battery (0x1088) = %.2f V\n", live.pcm_vbat); }
+  }
 }
 
 // One streamed packet: "6A" <packet number> <5 data bytes> (headers off).
@@ -230,6 +243,7 @@ void build_rapid_cmds() {
 void baud_scan() {
   const uint32_t R[] = {9600, 38400, 115200, 19200, 57600, 230400};
   for (uint32_t r : R) {
+    esp_task_wdt_reset();   // a full scan takes ~2.5 s: don't let the 5 s watchdog restart the box (and drop the phone)
     obd.updateBaudRate(r); delay(20);
     while (obd.available()) obd.read();
     obd.print("\rATI\r"); obd.flush();
@@ -272,16 +286,23 @@ bool switch_baud() {
 
 void request_next() {
   uint32_t gap = dmr_fail >= 5 ? 60000u : 3000u;   // the memory-read batch (7 steps) every 3 s leaves the link to RPM & co.
-  if (dmr_step < 0 && millis() - last_dmr > gap && live.obd_ok_ms) { dmr_seq = SEQ_FULL; dmr_len = sizeof(SEQ_FULL); dmr_pos = 0; dmr_step = dmr_seq[0]; dmr_got = false; }
-  else if (dmr_step < 0 && live.obd_ok_ms && ++polls_since_wb >= 4) {   // lambda ~5 times a second
-    polls_since_wb = 0; dmr_seq = SEQ_WB; dmr_len = sizeof(SEQ_WB); dmr_pos = 0; dmr_step = dmr_seq[0];
+  if (dmr_step < 0 && millis() - last_dmr > gap && live.obd_ok_ms) {
+    if (phys_hdr) { dmr_seq = SEQ_FULL_P; dmr_len = sizeof(SEQ_FULL_P); } else { dmr_seq = SEQ_FULL; dmr_len = sizeof(SEQ_FULL); }
+    dmr_pos = 0; dmr_step = dmr_seq[0]; dmr_got = false;
+  }
+  char slot = SLOTS[poll_slot];
+  if (dmr_step < 0) poll_slot = (poll_slot + 1) % N_SLOTS;
+  if (dmr_step < 0 && slot == 'L') {
+    if (live.obd_ok_ms && dmr_fail < 5) {
+      if (phys_hdr) { dmr_seq = SEQ_WB_P; dmr_len = sizeof(SEQ_WB_P); } else { dmr_seq = SEQ_WB; dmr_len = sizeof(SEQ_WB); }
+      dmr_pos = 0; dmr_step = dmr_seq[0];
+    } else slot = 'O';
   }
   if (dmr_step >= 0) { send(DMR_STEPS[dmr_step]); pending_pid = 0; st = St::Waiting; return; }
-  if (poll_slot == 0 || poll_slot == 2) pending_pid = 0x0C;
-  else if (poll_slot == 1 || poll_slot == 3) pending_pid = 0x0D;
+  if (slot == 'R') pending_pid = 0x0C;
+  else if (slot == 'M') pending_pid = 0x0D;
   else if (live.wot) pending_pid = WOT_OTHERS[other_i++ % sizeof(WOT_OTHERS)];
   else { pending_pid = OTHERS[other_i % N_OTHERS]; other_i++; }
-  poll_slot = (poll_slot + 1) % 5;
   char c[8]; snprintf(c, sizeof c, "01%02X1", pending_pid);
   send(c);
   st = St::Waiting;
@@ -318,7 +339,7 @@ void rapid_failed(const char* why) {
   olog(String("OBD: PCM streaming didn't start (") + why + "), polling instead");
   if (rapid_fails >= 1) rapid_off = true;   // CDAN4 confirms the defines but never sends packets: one try is enough
   mode = Mode::Poll;
-  send("ATSH616AF1"); st = St::Waiting; pending_pid = 0;
+  send(phys_hdr ? "ATSHC410F1" : "ATSH616AF1"); st = St::Waiting; pending_pid = 0;
 }
 }  // namespace
 
@@ -372,14 +393,16 @@ void obd_loop() {
         while (obd.available()) obd.read();
         obd.print("ATZ\r"); obd.flush(); delay(r == 115200u ? 50 : 30);
       }
+      esp_task_wdt_reset();
       delay(1000);                                   // ATZ: ~1 s before it answers again
+      esp_task_wdt_reset();
       obd.updateBaudRate(9600); while (obd.available()) obd.read();
       fast_baud = 0; mode = Mode::Poll; live.obd_ok_ms = 0;
       if (!scanned) {                                // once per power-up
         baud_scan(); scanned = true;
         if (base_baud != 9600) {                     // found it at another rate (left over from streaming): reset it to 9600
           obd.updateBaudRate(base_baud); obd.print('\r'); obd.flush(); delay(150); while (obd.available()) obd.read();
-          obd.print("ATZ\r"); obd.flush(); delay(1200);
+          obd.print("ATZ\r"); obd.flush(); esp_task_wdt_reset(); delay(1200); esp_task_wdt_reset();
           baud_scan();
         }
       }
@@ -397,7 +420,22 @@ void obd_loop() {
     case St::Baud:
       if (base_baud >= 115200) fast_baud = base_baud;
       else if (!fast_baud && !settings.obd_safe && !slow_now) switch_baud();
-      rx = ""; st = St::Idle; break;
+      rx = ""; phys_hdr = false;
+      if (settings.obd_safe) { st = St::Idle; break; }
+      hdr_step = 0; send("ATSHC410F1"); st = St::HdrTest; break;
+    case St::HdrTest:
+      // Does the PCM answer mode 01 on its own address? Then one header serves everything (fewer requests).
+      if (prompt || now - sent_ms > 1000) {
+        String u = rx; u.toUpperCase();
+        if (hdr_step == 0) { hdr_step = 1; send("010C1"); break; }
+        if (hdr_step == 1) {
+          if (prompt && u.indexOf("410C") >= 0) { phys_hdr = true; olog("OBD: PCM answers on its own address, one header for all reads"); rx = ""; st = St::Idle; break; }
+          olog("OBD: PCM wants the broadcast header for mode 01 (" + u + ")");
+          hdr_step = 2; send("ATSH616AF1"); break;
+        }
+        rx = ""; st = St::Idle;
+      }
+      break;
     case St::Idle:
       if (dtc_req && dmr_step < 0) { start_dtc(); break; }
       // Streaming needs the fast serial link (about 3,000 characters a second).
@@ -446,7 +484,7 @@ void obd_loop() {
         if (dmr_step >= 0) {
           if (prompt) dmr_reply(dmr_step, rx);
           if (++dmr_pos < dmr_len) dmr_step = dmr_seq[dmr_pos];
-          else if (dmr_seq == SEQ_WB) dmr_step = -1;
+          else if (dmr_seq == SEQ_WB || dmr_seq == SEQ_WB_P) dmr_step = -1;
           else {
             dmr_step = -1; last_dmr = now;
             dmr_fail = dmr_got ? 0 : dmr_fail + 1;
@@ -466,6 +504,7 @@ void obd_loop() {
             else { String c = parse_dtcs(rx); ble_evt("dtc:" + (c.length() ? c : String("none"))); Serial.println("OBD codes: " + (c.length() ? c : String("none"))); }
           } else ble_evt(rx.indexOf("44") >= 0 ? String("msg:Codes cleared. The check engine light goes out; readiness monitors start over.") : String("err:the PCM didn't confirm the clear"));
           dtc_req = 0; st = St::Idle;     // Idle sets streaming up again if it was on
+          if (phys_hdr) { send("ATSHC410F1"); pending_pid = 0; dmr_step = -1; st = St::Waiting; }
         } else send(dtc_cmds[++dtc_step]);
       }
       break;

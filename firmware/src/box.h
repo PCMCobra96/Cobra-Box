@@ -53,6 +53,7 @@ constexpr uint8_t ADC2_ADDR = 0x49;
 constexpr int ADC2_CH_FUELP = 0;
 constexpr int ADC2_CH_5V = 1;
 constexpr float FUELP_PSI_PER_V = 25.0f;   // 100 psi over 4 V
+constexpr float OIL_K_DEFAULT = 37.5f;      // AEM 0-150 psi sender: 0.5 V = 0, 4.5 V = 150 psi
 constexpr float DIV_SIGNAL = 2.0f;           // 100k/100k (oil, wideband: 0-5 V signals)
 constexpr float DIV_FUEL   = (100.0f + 22.0f) / 22.0f;  // 100k/22k: the fuel sender wire can sit near 12 V with the sender open
 constexpr float DIV_VBAT   = (100.0f + 22.0f) / 22.0f;
@@ -225,7 +226,7 @@ struct Settings {
   float mpg_avg = NAN;                           // long-run average from pump fill-ups
   int fill_count = 0;
   int tune_slot = 0;                             // F3 dial position, set from the phone
-  float oil_v0 = 0.5f, oil_k = 25.0f;            // oil sender: volts at 0 psi, psi per volt (fit from 'oil cal <gauge psi>')
+  float oil_v0 = 0.5f, oil_k = OIL_K_DEFAULT;            // oil sender: volts at 0 psi, psi per volt (fit from 'oil cal <gauge psi>')
   float oil_cv = NAN, oil_cp = NAN;               // last calibration point (volts, psi)
   float oil_div = 1.0f;                          // oil input divider: 1 = wired straight to the ADC, 2 = 100k/100k
   bool obd_safe = false;                         // true: 9600 baud polling only (no fast link, no streaming)
@@ -251,4 +252,6 @@ String log_clip_start();                 // Start log button: returns file name
 String log_clip_stop();                  // End log button: returns file name
 float log_clip_secs();
 void log_fill(uint32_t unix_time, float gal, float price, float miles, float mpg_pump, float mpg_box);
-String log_fill_rows(int max_rows);      // newest last, one row per line: unix,gal,price,miles,mpg,box_mpg
+String log_fill_rows(int max_rows);
+// Fuel sender volts from the drive logs on the card: average of the first good log and of the end of the newest one.
+bool log_fuel_scan(float& v_first, String& n_first, float& v_last, String& n_last, String& note);      // newest last, one row per line: unix,gal,price,miles,mpg,box_mpg
