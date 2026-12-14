@@ -300,7 +300,7 @@ void start_rapid() { build_rapid_cmds(); rapid_step = 0; send(rapid_cmds[0]); st
 void rapid_failed(const char* why) {
   rapid_fails++;
   olog(String("OBD: PCM streaming didn't start (") + why + "), polling instead");
-  if (rapid_fails >= 2) rapid_off = true;
+  if (rapid_fails >= 1) rapid_off = true;   // CDAN4 confirms the defines but never sends packets: one try is enough
   mode = Mode::Poll;
   send("ATSH616AF1"); st = St::Waiting; pending_pid = 0;
 }
@@ -368,7 +368,8 @@ void obd_loop() {
         }
       }
       obd.updateBaudRate(base_baud);
-      rapid_off = false; rapid_fails = 0;
+      // rapid_off / rapid_fails are NOT cleared here: a PCM that refused streaming once keeps polling until the
+      // box restarts or the phone asks again ("obd stream"). Clearing them looped define -> no packets -> reset.
       init_step = 0; init_done_ms = 0; send(INIT_CMDS[0]); st = St::Init; break;
     case St::Init:
       if (prompt || now - sent_ms > (init_step == 0 ? 2500u : 6000u)) {

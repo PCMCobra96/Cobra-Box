@@ -68,7 +68,8 @@ class ServerCB : public NimBLEServerCallbacks {
   // without it the encrypted LIVE/EVT/FILE notifications never flow even though the link shows connected.
   void onConnect(NimBLEServer* srv, ble_gap_conn_desc* desc) override {
     connected = true;
-    NimBLEDevice::startSecurity(desc->conn_handle);
+    Serial.printf("BLE: connect handle %u, %u links\n", desc->conn_handle, (unsigned)srv->getConnectedCount());
+    if (!desc->sec_state.encrypted) NimBLEDevice::startSecurity(desc->conn_handle);
     // Ask for a 15-30 ms connection interval (iOS's fastest; its default is ~30-50 ms) and a 4 s supervision
     // timeout, so frames go out with less delay and a short dropout doesn't drop the link.
     srv->updateConnParams(desc->conn_handle, 12, 24, 0, 400);
@@ -77,6 +78,7 @@ class ServerCB : public NimBLEServerCallbacks {
   void onMTUChange(uint16_t, ble_gap_conn_desc* desc) override { if (desc->conn_handle == live_conn) set_chunk(live_conn); }
   void onDisconnect(NimBLEServer* srv, ble_gap_conn_desc* desc) override {
     connected = srv->getConnectedCount() > 0;
+    Serial.printf("BLE: disconnect handle %u%s, %u links left\n", desc->conn_handle, desc->conn_handle == live_conn ? " (phone page)" : "", (unsigned)srv->getConnectedCount());
     // Only the phone page's link matters here: iOS's media-remote link can drop on its own.
     if (desc->conn_handle == live_conn) { downloading = false; live_conn = 0xFFFF; live_chunk = 20; }
     relays_command("allstop");               // never leave a window moving without the phone
