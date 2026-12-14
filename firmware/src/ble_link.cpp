@@ -75,6 +75,12 @@ class ServerCB : public NimBLEServerCallbacks {
     srv->updateConnParams(desc->conn_handle, 12, 24, 0, 400);
     NimBLEDevice::startAdvertising();   // iOS keeps the media-remote link open; keep advertising so Bluefy still finds the box
   }
+  // Pairing / encryption result, for chasing "had to Forget it" reports in the serial log.
+  void onAuthenticationComplete(ble_gap_conn_desc* desc) override {
+    Serial.printf("BLE: security handle %u encrypted %d bonded %d authenticated %d, %d pairings saved\n", desc->conn_handle,
+                  desc->sec_state.encrypted, desc->sec_state.bonded, desc->sec_state.authenticated, NimBLEDevice::getNumBonds());
+    if (!desc->sec_state.encrypted) ble_evt("obd:BLE: pairing failed on the box side (phone may need Forget)");
+  }
   void onMTUChange(uint16_t, ble_gap_conn_desc* desc) override { if (desc->conn_handle == live_conn) set_chunk(live_conn); }
   void onDisconnect(NimBLEServer* srv, ble_gap_conn_desc* desc) override {
     connected = srv->getConnectedCount() > 0;
