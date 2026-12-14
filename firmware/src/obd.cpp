@@ -41,7 +41,7 @@ int dtc_req = 0, dtc_step = 0;
 String dtc_cmds[4]; int n_dtc = 0;
 
 // IMRC + status flags memory reads (polling mode): header to the PCM, reads, header back to broadcast.
-const char* DMR_STEPS[] = {"ATSHC410F1", "230010141", "230004821", "230009521", "230013FC1", "230001A41", "ATSH616AF1"};
+const char* DMR_STEPS[] = {"ATSHC410F1", "230010141", "230004821", "230009521", "230013FC1", "230001A41", "230010881", "ATSH616AF1"};
 constexpr int N_DMR = sizeof(DMR_STEPS) / sizeof(DMR_STEPS[0]);
 int dmr_step = -1;
 uint32_t last_dmr = 0;
@@ -162,6 +162,8 @@ void dmr_reply(int step, const String& r) {
   if (step == 4 && decode_dmr(r, 0x13FC, b)) { live.knock_all = b[0]; live.knock_ctl = b[1]; dmr_got = true; count++; }
   // Register 0x01A4 = IEGR input, where the AEM wideband is wired into the PCM (V = raw / 12800). Untested over OBD.
   if (step == 5 && decode_dmr(r, 0x01A4, b)) { iegr_raw(b[0] | (b[1] << 8)); count++; }
+  // 0x1088 = battery volts x16 as the PCM reads them (no box tap needed)
+  if (step == 6 && decode_dmr(r, 0x1088, b)) { live.pcm_vbat = b[0] / 16.0f; live.pcm_vbat_ms = millis(); count++; }
 }
 
 // One streamed packet: "6A" <packet number> <5 data bytes> (headers off).
@@ -417,7 +419,7 @@ void obd_loop() {
       // every reply one request late from then on. Only accept a prompt whose reply matches what was asked.
       if (prompt && now - sent_ms < 1000) {
         String u = rx; u.toUpperCase();
-        static const uint16_t DMR_ADDR[] = {0, 0x1014, 0x0482, 0x0952, 0x13FC, 0x01A4, 0};
+        static const uint16_t DMR_ADDR[] = {0, 0x1014, 0x0482, 0x0952, 0x13FC, 0x01A4, 0x1088, 0};
         char key[8] = "";
         if (dmr_step >= 0) { if (DMR_ADDR[dmr_step]) snprintf(key, sizeof key, "63%04X", DMR_ADDR[dmr_step]); else strcpy(key, "OK"); }
         else if (pending_pid) snprintf(key, sizeof key, "41%02X", pending_pid);
