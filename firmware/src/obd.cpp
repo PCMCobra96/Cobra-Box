@@ -43,6 +43,12 @@ String dtc_cmds[4]; int n_dtc = 0;
 // IMRC + status flags memory reads (polling mode): header to the PCM, reads, header back to broadcast.
 const char* DMR_STEPS[] = {"ATSHC410F1", "230010141", "230004821", "230009521", "230013FC1", "230001A41", "230010881", "ATSH616AF1"};
 constexpr int N_DMR = sizeof(DMR_STEPS) / sizeof(DMR_STEPS[0]);
+// Full batch (every 3 s) and a quick wideband-only read (every few polls) over the same step table.
+// ATSH lines only change the adapter's header (no bus traffic), so the quick read costs one bus request.
+const int8_t SEQ_FULL[] = {0, 1, 2, 3, 4, 5, 6, 7};
+const int8_t SEQ_WB[]   = {0, 5, 7};
+const int8_t* dmr_seq = SEQ_FULL; int dmr_len = sizeof(SEQ_FULL); int dmr_pos = 0;
+int polls_since_wb = 0;
 int dmr_step = -1;
 uint32_t last_dmr = 0;
 int dmr_fail = 0;
@@ -266,7 +272,10 @@ bool switch_baud() {
 
 void request_next() {
   uint32_t gap = dmr_fail >= 5 ? 60000u : 3000u;   // the memory-read batch (7 steps) every 3 s leaves the link to RPM & co.
-  if (dmr_step < 0 && millis() - last_dmr > gap && live.obd_ok_ms) { dmr_step = 0; dmr_got = false; }
+  if (dmr_step < 0 && millis() - last_dmr > gap && live.obd_ok_ms) { dmr_seq = SEQ_FULL; dmr_len = sizeof(SEQ_FULL); dmr_pos = 0; dmr_step = dmr_seq[0]; dmr_got = false; }
+  else if (dmr_step < 0 && live.obd_ok_ms && ++polls_since_wb >= 4) {   // lambda ~5 times a second
+    polls_since_wb = 0; dmr_seq = SEQ_WB; dmr_len = sizeof(SEQ_WB); dmr_pos = 0; dmr_step = dmr_seq[0];
+  }
   if (dmr_step >= 0) { send(DMR_STEPS[dmr_step]); pending_pid = 0; st = St::Waiting; return; }
   if (rpm_turn) pending_pid = 0x0C;
   else if (live.wot) pending_pid = WOT_OTHERS[other_i++ % 4];
@@ -435,7 +444,9 @@ void obd_loop() {
         dbg(rx);
         if (dmr_step >= 0) {
           if (prompt) dmr_reply(dmr_step, rx);
-          if (++dmr_step >= N_DMR) {
+          if (++dmr_pos < dmr_len) dmr_step = dmr_seq[dmr_pos];
+          else if (dmr_seq == SEQ_WB) dmr_step = -1;
+          else {
             dmr_step = -1; last_dmr = now;
             dmr_fail = dmr_got ? 0 : dmr_fail + 1;
             live.imrc_dmr_ok = dmr_got || (live.imrc_dmr_ok && dmr_fail < 5);
