@@ -225,6 +225,7 @@ struct Settings {
   int tune_slot = 0;                             // F3 dial position, set from the phone
   float oil_div = 1.0f;                          // oil input divider: 1 = wired straight to the ADC, 2 = 100k/100k
   bool obd_safe = false;                         // true: 9600 baud polling only (no fast link, no streaming)
+  bool wb_tap = false;                           // wideband wire tapped into the box ADC (default no: PCM register 0x1A4)
   bool io_taps = false;                          // fan / A/C wire taps fitted (default no: PCM bits are used)
   uint32_t passkey = 196196;                     // Bluetooth pairing passkey: change before install
 };

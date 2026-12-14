@@ -96,7 +96,8 @@ void analog_loop() {
       // The PCM's own wideband reading (QH or OBD) wins while it's fresh; the box's tap is the fallback.
       if (live.afr_pcm_ms && now - live.afr_pcm_ms < 600) break;
       float lam = settings.wb_slope * v + settings.wb_offset;
-      live.afr = (v > 0.2f && v < 4.9f) ? lam * STOICH_AFR : NAN;
+      // The WB tap was skipped (the PCM's own reading is used): an unwired pin floats to a fake AFR.
+      live.afr = (settings.wb_tap && v > 0.2f && v < 4.9f) ? lam * STOICH_AFR : NAN;
       live.afr_src = 0;
       break;
     }
