@@ -210,7 +210,11 @@ void build_rapid_cmds() {
       pos += f.len;
     }
   }
-  rapid_cmds[n_rapid++] = "2A040102030405061";   // send packets 1-6 at the Type A rate
+  // REQUEST_RAPID_PACKET takes at most 5 packet numbers (2A, rate, 5 packets = the 7 data bytes of a J1850
+  // frame). Asking for 6 in one message was invalid, so the PCM never started sending. Rate 04 = Type 'A':
+  // 2 packets every 10 ms, cycling through all requested packets (~30 per second each for 6 packets).
+  rapid_cmds[n_rapid++] = "2A0401020304051";   // trailing 1 = wait for one reply
+  if (N_PKT > 5) rapid_cmds[n_rapid++] = "2A04061";
 }
 
 // Find the rate the adapter answers at: ATI at each common rate, logged raw (text + hex) for diagnosis.
@@ -259,7 +263,7 @@ bool switch_baud() {
 }
 
 void request_next() {
-  uint32_t gap = dmr_fail >= 5 ? 60000u : 1000u;
+  uint32_t gap = dmr_fail >= 5 ? 60000u : 3000u;   // the memory-read batch (7 steps) every 3 s leaves the link to RPM & co.
   if (dmr_step < 0 && millis() - last_dmr > gap && live.obd_ok_ms) { dmr_step = 0; dmr_got = false; }
   if (dmr_step >= 0) { send(DMR_STEPS[dmr_step]); pending_pid = 0; st = St::Waiting; return; }
   if (rpm_turn) pending_pid = 0x0C;
@@ -358,7 +362,7 @@ void obd_loop() {
       }
       delay(1000);                                   // ATZ: ~1 s before it answers again
       obd.updateBaudRate(9600); while (obd.available()) obd.read();
-      fast_baud = 0; mode = Mode::Poll;
+      fast_baud = 0; mode = Mode::Poll; live.obd_ok_ms = 0;
       if (!scanned) {                                // once per power-up
         baud_scan(); scanned = true;
         if (base_baud != 9600) {                     // found it at another rate (left over from streaming): reset it to 9600
@@ -391,7 +395,8 @@ void obd_loop() {
       if (prompt || now - sent_ms > 500) {
         rx.toUpperCase(); dbg(rx);
         // Each define must be confirmed: general response 7F 2C ... 00. A reply ending in 12 = refused.
-        if (rapid_step > 0 && rapid_step < n_rapid - 1 && rx.indexOf("7F2C") < 0) { rapid_failed("define not confirmed"); break; }
+        if (rapid_cmds[rapid_step].startsWith("2C") && rx.indexOf("7F2C") < 0) { rapid_failed("define not confirmed"); break; }
+        if (rapid_cmds[rapid_step].startsWith("2A") && rx.indexOf("7F2A") >= 0) { rapid_failed("packet request refused"); break; }
         if (++rapid_step >= n_rapid) {
           send("ATMA"); rx = ""; st = St::Stream; mode = Mode::Stream; stream_start_ms = last_pkt_ms = now;
           olog("OBD: PCM streaming requested, listening");
@@ -417,7 +422,11 @@ void obd_loop() {
         if (dmr_step >= 0) { if (DMR_ADDR[dmr_step]) snprintf(key, sizeof key, "63%04X", DMR_ADDR[dmr_step]); else strcpy(key, "OK"); }
         else if (pending_pid) snprintf(key, sizeof key, "41%02X", pending_pid);
         bool refused = u.indexOf("NODATA") >= 0 || u.indexOf('?') >= 0 || u.indexOf(dmr_step >= 0 ? "7F23" : "7F01") >= 0 || u.indexOf("ERROR") >= 0;
-        if (key[0] && u.indexOf(key) < 0 && !refused) { rx = rx.substring(rx.lastIndexOf('>') + 1); break; }   // stale reply: keep waiting
+        if (key[0] && u.indexOf(key) < 0 && !refused) {   // stale reply: keep waiting for the real one
+          static int mm_logs = 0;
+          if (mm_logs < 20) { mm_logs++; String t = u; t.replace("\r", "|"); olog("OBD: reply mismatch for " + last_cmd + " (want " + key + "): " + t); }
+          rx = rx.substring(rx.lastIndexOf('>') + 1); break;
+        }
       }
       if (prompt || now - sent_ms > 1000) {
         rx.toUpperCase();
@@ -453,8 +462,9 @@ void obd_loop() {
     if (fast_baud && ++fast_misses >= 2 && !slow_now) { slow_now = true; olog("OBD: fast link got nothing twice, using the slow link this drive"); }
     st = St::Reset; dmr_step = -1; if (dbg_left < 12) dbg_left = 12;
   }
-  if (st != St::Init && live.obd_ok_ms && now - live.obd_ok_ms > 10000) {
-    olog("OBD: no good reading for 10 s, setting the adapter up again");
+  if (st != St::Init && live.obd_ok_ms && now - live.obd_ok_ms > 10000 && init_done_ms && now - init_done_ms > 10000) {
+    olog("OBD: no good reading for 10 s (last " + String((now - live.obd_ok_ms) / 1000) + " s ago), setting the adapter up again");
+    if (dbg_left < 12) dbg_left = 12;
     live.obd_ok_ms = 0; st = St::Reset; dmr_step = -1;
   }
 }
