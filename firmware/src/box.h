@@ -229,6 +229,7 @@ struct Settings {
   float oil_v0 = 0.5f, oil_k = OIL_K_DEFAULT;            // oil sender: volts at 0 psi, psi per volt (fit from 'oil cal <gauge psi>')
   float oil_cv = NAN, oil_cp = NAN;               // last calibration point (volts, psi)
   float oil_div = 1.0f;                          // oil input divider: 1 = wired straight to the ADC, 2 = 100k/100k
+  bool obd_stream = false;                       // try PCM rapid-packet streaming + one-header polling (untested in the car: off by default)
   bool obd_safe = false;                         // true: 9600 baud polling only (no fast link, no streaming)
   bool wb_tap = false;                           // wideband wire tapped into the box ADC (default no: PCM register 0x1A4)
   bool io_taps = false;                          // fan / A/C wire taps fitted (default no: PCM bits are used)

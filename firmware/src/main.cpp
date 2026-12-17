@@ -20,6 +20,7 @@ void setup() {
   relays_begin();          // relays off before anything else
   Serial.begin(115200);
   settings_load();
+  ble_begin();             // Bluetooth first: the phone can connect while the rest starts (SD, USB host, sensors)
   analog_begin();
   imu_begin();
   gps_begin();
@@ -29,7 +30,6 @@ void setup() {
   log_begin();
   calc_begin();
   perf_begin();
-  ble_begin();
   esp_task_wdt_init(5, true);   // reboot (relays drop off) if the loop ever hangs for 5 s
   esp_task_wdt_add(nullptr);
   Serial.println("Cobra Box started. " + status_line());

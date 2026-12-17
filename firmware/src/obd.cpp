@@ -425,7 +425,8 @@ void obd_loop() {
       if (base_baud >= 115200) fast_baud = base_baud;
       else if (!fast_baud && !settings.obd_safe && !slow_now) switch_baud();
       rx = ""; phys_hdr = false;
-      if (settings.obd_safe) { st = St::Idle; break; }
+      // One-header test only when the experimental fast modes are on: plain broadcast polling is the proven path.
+      if (settings.obd_safe || !settings.obd_stream) { st = St::Idle; break; }
       hdr_step = 0; send("ATSHC410F1"); st = St::HdrTest; break;
     case St::HdrTest:
       // Does the PCM answer mode 01 on its own address? Then one header serves everything (fewer requests).
@@ -443,7 +444,7 @@ void obd_loop() {
     case St::Idle:
       if (dtc_req && dmr_step < 0) { start_dtc(); break; }
       // Streaming needs the fast serial link (about 3,000 characters a second).
-      if (fast_baud && !settings.obd_safe && !slow_now && !rapid_off && live.obd_ok_ms && mode == Mode::Poll && dmr_step < 0) { start_rapid(); break; }
+      if (settings.obd_stream && fast_baud && !settings.obd_safe && !slow_now && !rapid_off && live.obd_ok_ms && mode == Mode::Poll && dmr_step < 0) { start_rapid(); break; }
       request_next(); break;
     case St::RapidSetup:
       if (prompt || now - sent_ms > 500) {

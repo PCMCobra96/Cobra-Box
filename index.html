@@ -585,7 +585,7 @@ async function keepLinked(loud,maxTries=40){
                 if(/pair|auth|encrypt|insufficient|security|Pairing/i.test(errTxt(e))) pairFails++;
                 if(pairFails>=3){ pairFails=0; wantLink=false; $('connTxt').textContent='Connect';
                   err('The iPhone and the box lost their pairing. iPhone Settings > Bluetooth > Cobra Box (i) > Forget This Device, then tap Connect and type the passkey.'); break; }
-                if(document.hidden) break; await sleep(Math.min(4000,500+linkTries*500)); }
+                if(document.hidden) break; await sleep(linkTries<10?300:Math.min(2000,300+(linkTries-10)*200)); }
     }
     if(!cCmd) $('connTxt').textContent=maxTries<40?'Tap to connect':'Connect';
   } finally { linking=false; }
@@ -593,7 +593,7 @@ async function keepLinked(loud,maxTries=40){
 const hooked=new WeakSet();
 function hook(ch,fn){ if(hooked.has(ch)) return; hooked.add(ch); ch.addEventListener('characteristicvaluechanged',fn); }
 async function link(){
-  const srv=await within(dev.gatt.connect(),8000,'Connecting');
+  const srv=await within(dev.gatt.connect(),6000,'Connecting');
   const s=await within(srv.getPrimaryService(SVC),5000,'Finding the box service');
   const ch=[]; for(const n of [2,1,3,4]) ch.push(await within(s.getCharacteristic(U(n)),4000,'Reading the box'));
   const [cc,live,evt,fch]=ch;
@@ -670,6 +670,13 @@ function cmd(t){
 function chip(id,on,cls){const c=$(id);c.classList.toggle('show',!!on);c.classList.toggle(cls,!!on)}
 // A frame may arrive in pieces if the Bluetooth link only carries short messages: join them until the closing brace.
 let liveBuf='';
+// Box restarts: "up" = seconds since the box started, "rr" = why it started. A box that restarts while you
+// crank the engine is losing power (the 12 V feed it's on drops during cranking).
+const RR={1:'power on',3:'software restart',4:'crash',5:'watchdog',6:'watchdog',7:'watchdog',9:'power dip (brownout)'};
+let boxUpLast=null;
+function boxUp(d){ if(d.up==null) return;
+  if(boxUpLast==null||d.up+2<boxUpLast){ connLog('box started '+d.up+' s ago ('+(RR[d.rr]||'reason '+d.rr)+')'); if(d.rr===9||d.rr===4||(d.rr>=5&&d.rr<=7)) err('The box restarted ('+(RR[d.rr]||d.rr)+')'); }
+  boxUpLast=d.up; }
 const SLOW_A=['oh','om','qh','qn','as','ka','kc','od','os']; let slowA={};
 const SLOW_G=['i','am','bm','lm','gs','gm','cl','rg','ts']; let slowG={i:2};
 function onLivePiece(t){ if(t[0]==='{') liveBuf=t; else if(liveBuf) liveBuf+=t; else return;
@@ -677,7 +684,7 @@ function onLivePiece(t){ if(t[0]==='{') liveBuf=t; else if(liveBuf) liveBuf+=t; 
 function onLive(txt){
   let d; try{d=JSON.parse(txt)}catch{return}
   // The box sends A's slow status fields (PCM rate, knock, oil input setting...) once a second: fill them in from the last full one.
-  if(d.f==='A'){ if(d.oh!==undefined) SLOW_A.forEach(k=>slowA[k]=d[k]); else d=Object.assign({},slowA,d); }
+  if(d.f==='A'){ if(d.oh!==undefined){ SLOW_A.forEach(k=>slowA[k]=d[k]); boxUp(d); } else d=Object.assign({},slowA,d); }
   if(d.f==='G'){ if(d.gp!==undefined) SLOW_G.forEach(k=>slowG[k]=d[k]); else d=Object.assign({},slowG,d); }
   // Oil: the box's oil input has no voltage divider fitted, but box firmware before "od" assumed one and
   // doubled the volts (30 psi read as ~70). Undo that here until the box reports its own setting.

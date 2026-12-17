@@ -113,6 +113,7 @@ void settings_load() {
     prefs.putUChar("oilmig", 1);
   }
   settings.obd_safe = prefs.getBool("obdsafe", false);
+  settings.obd_stream = prefs.getBool("obdstrm", false);
   settings.tune_slot = prefs.getInt("slot", 0);
   settings.miles_since_fill = prefs.getFloat("mfill", 0);
   settings.odo_mi = prefs.getDouble("odo", 0);
@@ -147,6 +148,7 @@ void settings_save() {
   prefs.putFloat("oilv0", settings.oil_v0); prefs.putFloat("oilk", settings.oil_k);
   prefs.putFloat("oilcv", settings.oil_cv); prefs.putFloat("oilcp", settings.oil_cp);
   prefs.putBool("obdsafe", settings.obd_safe);
+  prefs.putBool("obdstrm", settings.obd_stream);
   prefs.putInt("slot", settings.tune_slot);
   prefs.putFloat("mfill", settings.miles_since_fill);
   prefs.putDouble("odo", settings.odo_mi);

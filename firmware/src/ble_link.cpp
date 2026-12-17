@@ -16,6 +16,7 @@
 #include <NimBLEDevice.h>
 #include <NimBLEHIDDevice.h>
 #include <Preferences.h>
+#include <esp_system.h>
 
 bool relays_park_on();
 int relays_win_pct(int i);
@@ -266,6 +267,8 @@ void handle(String cmd) {
   if (cmd == "mark") { evt("mark:" + qh_mark()); return; }
   if (cmd == "obd scan") { obd_rescan(); evt("msg:OBD adapter speed scan started"); return; }
   if (cmd == "obd stream") { obd_stream_retry(); evt("msg:PCM streaming will be tried again"); return; }
+  // "obd fast on|off": PCM streaming + one-header polling (experimental, for laptop testing); off = plain polling.
+  if (cmd.startsWith("obd fast ")) { settings.obd_stream = cmd.endsWith("on"); obd_stream_retry(); settings_save(); evt(String("msg:Experimental PCM streaming ") + (settings.obd_stream ? "on" : "off") + ", restarting the box"); delay(300); ESP.restart(); return; }
   if (cmd.startsWith("qh ")) { evt("msg:" + qh_cmd(cmd.substring(3))); return; }   // qh start | qh stop | qh status
   if (cmd.startsWith("loc ")) {   // "loc <lat> <lon>" from the phone, about once a second: route in the log when there is no GPS board
     if (!live.gps_fix || millis() - live.gps_ms > 3000) {
@@ -365,7 +368,7 @@ void send_frame(int frame) {
     if (slow_n++ % 10 == 0) s = s +
         // oh: PCM readings per second, om: 0 polling / 1 streaming, qh: QuarterHorse 0 none / 1 connected / 2 logging, qn: samples in its log
         ",\"oh\":" + String(live.obd_hz) + ",\"om\":" + String(obd_mode()) + ",\"qh\":" + String(qh_logging() ? 2 : (live.qh_ms && millis() - live.qh_ms < 2000) ? 1 : 0) +
-        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + ",\"od\":" + String(settings.oil_div, 1) + ",\"os\":" + String(settings.obd_safe ? 1 : 0);
+        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + ",\"od\":" + String(settings.oil_div, 1) + ",\"os\":" + String(settings.obd_safe ? 1 : 0) + ",\"rr\":" + String((int)esp_reset_reason()) + ",\"up\":" + String(millis() / 1000);
     s += "}";
   } else {
     s = "{\"f\":\"B\",\"mpg\":" + n(live.mpg_inst, 1) + ",\"trip\":" + n(live.mpg_trip, 1) + ",\"mi\":" + n(live.trip_miles, 1) +
