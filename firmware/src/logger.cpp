@@ -26,10 +26,19 @@ String next_name(const char* stem = "drive") {
 }
 }  // namespace
 
+// The card has gone missing on some boots (loose fit or a slow card): if the normal start fails, try again at a
+// slower SPI clock, and keep retrying every 30 s (and on Start log) so a reseated card is picked up without a restart.
+void log_begin_retry();
+bool sd_try() {
+  SD.end();
+  sd_ok = SD.begin(PIN_SD_CS);
+  if (!sd_ok) { SD.end(); sd_ok = SD.begin(PIN_SD_CS, SPI, 4000000); if (sd_ok) Serial.println("SD: found at the slow 4 MHz clock"); }
+  return sd_ok;
+}
+
 void log_begin() {
   SPI.begin(PIN_SD_SCK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
-  sd_ok = SD.begin(PIN_SD_CS);
-  if (!sd_ok) return;
+  if (!sd_try()) return;
   if (!SD.exists("/logs")) SD.mkdir("/logs");
   cur = next_name();
   f = SD.open(cur, FILE_WRITE);
@@ -39,7 +48,7 @@ void log_begin() {
 
 // Start log: opens log_NNNN.csv. Returns the file name, or "" if no card.
 String log_clip_start() {
-  if (!sd_ok) return "";
+  if (!sd_ok) { log_begin_retry(); if (!sd_ok) return ""; }
   if (clip) clip.close();
   clip_name = next_name("log");
   clip = SD.open(clip_name, FILE_WRITE);
@@ -59,7 +68,18 @@ String log_clip_stop() {
 
 float log_clip_secs() { return live.clip_on ? (millis() - clip_t0) / 1000.0f : 0; }
 
+void log_begin_retry() {
+  if (sd_ok) return;
+  SPI.begin(PIN_SD_SCK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
+  if (!sd_try()) return;
+  if (!SD.exists("/logs")) SD.mkdir("/logs");
+  cur = next_name(); f = SD.open(cur, FILE_WRITE); t0 = millis(); f.println(HEADER);
+  Serial.println("SD: card found again, logging to " + cur); ble_evt("msg:SD card found, logging again");
+}
+
 void log_loop() {
+  static uint32_t retry_ms = 0;
+  if (!sd_ok && millis() - retry_ms > 30000) { retry_ms = millis(); log_begin_retry(); }
   if (!sd_ok || !f) return;
   uint32_t now = millis();
   uint32_t period = live.wot ? 40 : 100;
