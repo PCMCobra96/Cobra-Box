@@ -18,6 +18,15 @@
 
 namespace {
 HardwareSerial& obd = Serial1;
+// Waits inside the adapter reset keep Bluetooth going (phone buttons, live frames) instead of freezing the box.
+void obd_wait(uint32_t ms) {
+  static bool in_wait = false;
+  uint32_t t = millis();
+  if (in_wait) { delay(ms); return; }
+  in_wait = true;
+  while (millis() - t < ms) { esp_task_wdt_reset(); ble_loop(); delay(5); }
+  in_wait = false;
+}
 enum class St { Reset, Init, Baud, HdrTest, Idle, Waiting, RapidSetup, Stream, Stopping, Dtc };
 enum class Mode { Poll, Stream };
 St st = St::Reset;
@@ -245,11 +254,11 @@ void baud_scan() {
   const uint32_t R[] = {9600, 38400, 115200, 19200, 57600, 230400};
   for (uint32_t r : R) {
     esp_task_wdt_reset();   // a full scan takes ~2.5 s: don't let the 5 s watchdog restart the box (and drop the phone)
-    obd.updateBaudRate(r); delay(20);
+    obd.updateBaudRate(r); obd_wait(20);
     while (obd.available()) obd.read();
     obd.print("\rATI\r"); obd.flush();
     String got; uint32_t t = millis();
-    while (millis() - t < 400 && got.indexOf('>') < 0) { if (obd.available()) got += (char)obd.read(); }
+    while (millis() - t < 400 && got.indexOf('>') < 0) { if (obd.available()) got += (char)obd.read(); else obd_wait(2); }
     String hx; for (int i = 0; i < (int)got.length() && i < 16; i++) { char b[4]; snprintf(b, sizeof b, "%02X ", (uint8_t)got[i]); hx += b; }
     String txt = got; txt.replace("\r", "|"); txt.replace("\n", "");
     olog("OBD baud scan " + String(r) + " -> " + (got.length() ? txt + "  [" + hx + "]" : String("(nothing)")));
@@ -392,21 +401,21 @@ void obd_loop() {
       // The adapter keeps its 12 V while the box restarts, so it can still be at 115200 and still streaming
       // (ATMA). A bare CR stops the stream ("STOPPED >"); only then will it take ATZ, which puts it back to 9600.
       for (uint32_t r : {115200u, 9600u}) {
-        obd.updateBaudRate(r); delay(10);
-        obd.print('\r'); obd.flush(); delay(150);
+        obd.updateBaudRate(r); obd_wait(10);
+        obd.print('\r'); obd.flush(); obd_wait(150);
         while (obd.available()) obd.read();
-        obd.print("ATZ\r"); obd.flush(); delay(r == 115200u ? 50 : 30);
+        obd.print("ATZ\r"); obd.flush(); obd_wait(r == 115200u ? 50 : 30);
       }
       esp_task_wdt_reset();
-      delay(1000);                                   // ATZ: ~1 s before it answers again
+      obd_wait(1000);                                   // ATZ: ~1 s before it answers again
       esp_task_wdt_reset();
       obd.updateBaudRate(9600); while (obd.available()) obd.read();
       fast_baud = 0; mode = Mode::Poll; live.obd_ok_ms = 0;
       if (!scanned) {                                // once per power-up
         baud_scan(); scanned = true;
         if (base_baud != 9600) {                     // found it at another rate (left over from streaming): reset it to 9600
-          obd.updateBaudRate(base_baud); obd.print('\r'); obd.flush(); delay(150); while (obd.available()) obd.read();
-          obd.print("ATZ\r"); obd.flush(); esp_task_wdt_reset(); delay(1200); esp_task_wdt_reset();
+          obd.updateBaudRate(base_baud); obd.print('\r'); obd.flush(); obd_wait(150); while (obd.available()) obd.read();
+          obd.print("ATZ\r"); obd.flush(); esp_task_wdt_reset(); obd_wait(1200); esp_task_wdt_reset();
           baud_scan();
         }
       }

@@ -598,11 +598,11 @@ async function link(){
   const ch=[]; for(const n of [2,1,3,4]) ch.push(await within(s.getCharacteristic(U(n)),4000,'Reading the box'));
   const [cc,live,evt,fch]=ch;
   liveSt.n=0; liveSt.bad=0; liveSt.err=''; liveSt.ch=live;
-  hook(live,e=>onLiveRaw(e.target.value));
+  hook(live,e=>{ if(liveSt.poll){ clearInterval(liveSt.poll); liveSt.poll=0; connLog('notifications started, direct reading stopped'); } onLiveRaw(e.target.value); });
   hook(evt,e=>onEvt(new TextDecoder().decode(e.target.value)));
   hook(fch,e=>onChunk(e.target.value));
   // One at a time: iOS refuses overlapping descriptor writes. LIVE first so data flows as soon as possible.
-  await within(live.startNotifications(),6000,'Pairing'); await evt.startNotifications(); await fch.startNotifications();
+  await within(live.startNotifications(),6000,'Pairing'); await within(evt.startNotifications(),4000,'Box messages'); await within(fch.startNotifications(),4000,'Log download channel');
   cCmd=cc; timeSent=false; writing=Promise.resolve(); linkedAt=Date.now(); connLog('connected (try '+(linkTries+1)+')');
   document.body.classList.add('on'); $('connTxt').textContent='Connected';
   // If no live data shows up within 3 s, say so and fall back to reading the value directly.
@@ -662,7 +662,9 @@ function cmd(t){
     btnDone(null); if(tapBtn&&performance.now()-tapAt<1500){ ackBtn=tapBtn; ackBtn.classList.add('busy'); }
     ackT=setTimeout(()=>{ toast('The box did not answer "'+t+'"'); connLog('no answer to "'+t+'"'); btnDone(false); },3000); }
   // One write at a time, but a write that never finishes can't hold up the rest.
-  writing=writing.then(()=>within(cCmd.writeValue(b),3000,'Sending')).catch(e=>{ clearTimeout(ackT); btnDone(false); toast('Could not send "'+t+'": '+errTxt(e)); connLog('send failed "'+t+'": '+errTxt(e)); err('Send failed: '+errTxt(e)); });
+  // With-response write: iOS can silently drop a without-response write, so button commands always ask for
+  // the box's confirmation at the Bluetooth level.
+  writing=writing.then(()=>within(cCmd.writeValueWithResponse?cCmd.writeValueWithResponse(b):cCmd.writeValue(b),3000,'Sending')).catch(e=>{ clearTimeout(ackT); btnDone(false); toast('Could not send "'+t+'": '+errTxt(e)); connLog('send failed "'+t+'": '+errTxt(e)); err('Send failed: '+errTxt(e)); });
   return writing;
 }
 
