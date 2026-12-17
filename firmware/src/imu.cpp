@@ -23,6 +23,7 @@ float fwd[3] = {0, 0, 0};          // unit vector, car forward in sensor axes
 float fsum[3] = {0, 0, 0};         // forward learning accumulator
 int fcount = 0;
 bool have_up = false, have_fwd = false, saved_fwd = false;
+float cand[3] = {0, 0, 0}; bool have_cand = false;   // a forward that disagrees with the saved one, waiting for a 2nd vote
 float prev_mph = NAN; uint32_t prev_obd = 0; float dvdt = 0;   // mph per second from the PCM
 bool armed_prev = false;
 // Re-level at every stop: while the car sits still, "down" is taken again from the sensor, so the meter
@@ -61,7 +62,7 @@ void load() {
 void set_up_now() {
   for (int i = 0; i < 3; i++) up[i] = raw[i];
   have_up = norm(up);
-  have_fwd = false; fcount = 0; fsum[0] = fsum[1] = fsum[2] = 0; saved_fwd = false;   // new angle: relearn forward
+  have_fwd = false; have_cand = false; fcount = 0; fsum[0] = fsum[1] = fsum[2] = 0; saved_fwd = false;   // new angle: relearn forward
   save();
 }
 
@@ -78,12 +79,15 @@ float vhist[HIST]; int vh = 0;
 float vf = NAN, bias = 0;
 uint32_t last_fuse = 0, last_pcm = 0; float last_pcm_mph = NAN;
 
+// PCM speed counts only while it is coming in (a stale 0 mph during a PCM dropout must not mean "stopped").
+bool spd_fresh(uint32_t now) { return live.mph_ms && !isnan(live.mph) && (int32_t)(now - live.mph_ms) < 700; }
+
 void fuse_speed(uint32_t now) {
   if (!have_fwd || isnan(live.g_long)) { live.fused_mph = NAN; return; }
   float dt = last_fuse ? (now - last_fuse) / 1000.0f : 0.01f;
   last_fuse = now;
   if (dt > 0.2f) { vf = NAN; }                      // loop stalled: start again from the next PCM reading
-  bool pcm_new = live.obd_ok_ms && live.obd_ok_ms != last_pcm && !isnan(live.mph);
+  bool pcm_new = live.mph_ms && live.mph_ms != last_pcm && !isnan(live.mph);
   if (isnan(vf)) {
     if (!pcm_new) return;
     vf = live.mph; for (int i = 0; i < HIST; i++) vhist[i] = vf;
@@ -97,7 +101,7 @@ void fuse_speed(uint32_t now) {
     float then = vhist[(vh - 10 + HIST * 2) % HIST];   // blend as it was 0.1 s ago, when the PCM measured
     float err = pcm - then;
     // Wheelspin: PCM gaining faster than the car really is.
-    float pcm_rate = (!isnan(last_pcm_mph) && live.obd_ok_ms > last_pcm) ? (pcm - last_pcm_mph) / ((live.obd_ok_ms - last_pcm) / 1000.0f) : 0;
+    float pcm_rate = (!isnan(last_pcm_mph) && live.mph_ms > last_pcm) ? (pcm - last_pcm_mph) / ((live.mph_ms - last_pcm) / 1000.0f) : 0;
     float real_rate = (live.g_long - bias) * G_TO_MPHS;
     live.spin_imu = err > 1.5f && pcm_rate > real_rate + 6.0f;
     float k = live.spin_imu ? 0.03f : 0.35f;
@@ -105,10 +109,10 @@ void fuse_speed(uint32_t now) {
     for (int i = 0; i < HIST; i++) vhist[i] += k * err;
     if (!live.spin_imu && pcm > 5) bias -= 0.002f * err;   // slow drift correction
     bias = constrain(bias, -0.15f, 0.15f);
-    last_pcm = live.obd_ok_ms; last_pcm_mph = pcm;
+    last_pcm = live.mph_ms; last_pcm_mph = pcm;
   }
   // Parked and still: speed is exactly zero, and whatever the sensor reads is bias (or a sloped driveway).
-  if (!isnan(live.mph) && live.mph < 0.5f && fabsf(live.g_long - bias) < 0.03f && fabsf(live.g_lat) < 0.03f) {
+  if (spd_fresh(now) && live.mph < 0.5f && fabsf(live.g_long - bias) < 0.03f && fabsf(live.g_lat) < 0.03f) {
     vf = 0; bias += 0.01f * (live.g_long - bias);
   }
   live.fused_mph = vf; live.fused_ms = now;
@@ -151,14 +155,18 @@ void imu_loop() {
   }
 
   // PCM acceleration, for learning forward
-  if (live.obd_ok_ms != prev_obd && !isnan(live.mph)) {
-    if (!isnan(prev_mph) && live.obd_ok_ms > prev_obd) {
-      float dt = (live.obd_ok_ms - prev_obd) / 1000.0f;
-      if (dt > 0.05f && dt < 1.5f) dvdt += 0.5f * ((live.mph - prev_mph) / dt - dvdt);
+  // Only real speed readings count (RPM readings used to count as "speed unchanged" and halve the rate).
+  bool fresh = spd_fresh(now);
+  if (live.mph_ms != prev_obd && !isnan(live.mph)) {
+    if (!isnan(prev_mph) && live.mph_ms > prev_obd) {
+      float dt = (live.mph_ms - prev_obd) / 1000.0f;
+      if (dt > 0.05f && dt < 1.0f) dvdt += 0.5f * ((live.mph - prev_mph) / dt - dvdt);
+      else dvdt = 0;
     }
-    prev_mph = live.mph; prev_obd = live.obd_ok_ms;
+    prev_mph = live.mph; prev_obd = live.mph_ms;
   }
-  bool stopped = !isnan(live.mph) && live.mph < 0.5f;
+  if (!fresh) { dvdt = 0; fcount = 0; fsum[0] = fsum[1] = fsum[2] = 0; }   // PCM gone: learn nothing
+  bool stopped = fresh && live.mph < 0.5f;
 
   // First time ever: take "down" after the car has sat still for 3 s.
   if (!have_up) {
@@ -187,8 +195,13 @@ void imu_loop() {
   }
 
   float h[3]; level(h);
-  // Learn forward from clear speed changes (over 3 mph/s = 0.14 g), straight-line or close to it.
-  if (fabsf(dvdt) > 3.0f && !isnan(live.mph) && live.mph > 3) {
+  // Learn forward from clear speed changes (over 3 mph/s = 0.14 g) in a straight line: the level
+  // reading has to match the PCM's rate (0.5x-2x, so no wheelspin or bumps) and, once forward is
+  // known, have almost no sideways part (no corners).
+  float hm = sqrtf(dot(h, h)), want = fabsf(dvdt) / G_TO_MPHS;
+  bool straight = true;
+  if (have_fwd) { float a = fabsf(dot(h, fwd)); straight = sqrtf(fmaxf(hm * hm - a * a, 0)) < 0.35f * a; }
+  if (fresh && fabsf(dvdt) > 3.0f && live.mph > 3 && hm > 0.5f * want && hm < 2.0f * want && straight) {
     float s = dvdt > 0 ? 1.0f : -1.0f;
     for (int i = 0; i < 3; i++) fsum[i] += s * h[i];
     if (++fcount >= 150) {                      // about 1.5 s of hard speed change
@@ -196,7 +209,10 @@ void imu_loop() {
       float k = dot(f, up); for (int i = 0; i < 3; i++) f[i] -= k * up[i];
       if (norm(f)) {
         if (!have_fwd) { memcpy(fwd, f, sizeof fwd); have_fwd = true; }
-        else { for (int i = 0; i < 3; i++) fwd[i] += 0.2f * (f[i] - fwd[i]); norm(fwd); }
+        else if (dot(f, fwd) > 0.7f) { for (int i = 0; i < 3; i++) fwd[i] += 0.2f * (f[i] - fwd[i]); norm(fwd); have_cand = false; }
+        else if (have_cand && dot(f, cand) > 0.9f) {     // two runs agree the saved forward is wrong: take the new one
+          memcpy(fwd, f, sizeof fwd); have_cand = false; saved_fwd = false; Serial.println("G meter: forward re-learned");
+        } else { memcpy(cand, f, sizeof cand); have_cand = true; }
         if (!saved_fwd) { save(); saved_fwd = true; }
       }
       fcount = 0; fsum[0] = fsum[1] = fsum[2] = 0;

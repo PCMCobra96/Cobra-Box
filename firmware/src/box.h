@@ -78,6 +78,7 @@ struct Live {
   float spark_deg = NAN, ect_f = NAN, iat_f = NAN;
   float stft1 = NAN, ltft1 = NAN, stft2 = NAN, ltft2 = NAN, o2b1 = NAN, o2b2 = NAN;
   uint32_t obd_ok_ms = 0;          // last good OBD reply
+  uint32_t mph_ms = 0;             // when live.mph was last set (PCM or QH)
   uint32_t obd_hz = 0;             // PCM readings per second (answers when polling, packets when streaming)
   uint32_t pcm_flags_ms = 0;       // fan / A/C bits last read from PCM RAM 0x1016/0x1017 (then the wire inputs are ignored)
   int knock_all = -1, knock_ctl = -1;   // test bin 1f+ knock counters (RAM 0x13FC/0x13FD), -1 = not read

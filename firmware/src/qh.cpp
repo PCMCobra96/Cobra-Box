@@ -309,7 +309,7 @@ void qh_loop() {
     const Blk* b = blocks;
     int pr = pos_of(b, 0x1302), ps = pos_of(b, 0x1205), pk = pos_of(b, 0x13FC), pw = pos_of(b, 0xC1A4);
     if (pr >= 0) live.rpm = (s.d[pr] | (s.d[pr + 1] << 8)) / 4.0f;
-    if (ps >= 0) live.mph = s.d[ps] * 0.5f;
+    if (ps >= 0) { live.mph = s.d[ps] * 0.5f; live.mph_ms = millis(); }
     if (pk >= 0) { live.knock_all = s.d[pk]; live.knock_ctl = s.d[pk + 1]; }
     if (pw >= 0) { float v = (s.d[pw] | (s.d[pw + 1] << 8)) / 12800.0f; live.wb_pcm_v = v; wb_from_pcm(v, 2); }   // IEGR = wideband
     live.qh_ms = millis(); last_sample_ms = s.ms;

@@ -154,7 +154,7 @@ void decode(uint8_t pid, const String& r) {
   got_reading();
   switch (pid) {
     case 0x0C: if (!qh_fresh()) live.rpm = (A * 256 + B) / 4.0f; break;
-    case 0x0D: if (!qh_fresh()) live.mph = A * 0.621371f; break;
+    case 0x0D: if (!qh_fresh()) { live.mph = A * 0.621371f; live.mph_ms = millis(); } break;
     case 0x10: live.maf_gs = (A * 256 + B) / 100.0f; break;
     case 0x11: live.tp_pct = A * 100.0f / 255.0f; break;
     case 0x04: live.load_pct = A * 100.0f / 255.0f; break;
@@ -207,7 +207,7 @@ void decode_packet(const String& line) {
   got_reading();
   switch (pk) {
     case 1:
-      if (!qh_fresh()) { live.rpm = (d[0] | (d[1] << 8)) / 4.0f; live.mph = d[2] * 0.5f; }
+      if (!qh_fresh()) { live.rpm = (d[0] | (d[1] << 8)) / 4.0f; live.mph = d[2] * 0.5f; live.mph_ms = millis(); }
       live.tp_pct = d[3] * 100.0f / 255.0f; live.load_pct = d[4] * 100.0f / 255.0f; break;
     case 2:
       live.maf_gs = (d[0] | (d[1] << 8)) / 100.0f; live.spark_deg = d[2] / 2.0f - 64.0f;
