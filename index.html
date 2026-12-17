@@ -211,6 +211,12 @@ body.svt .lbl{color:var(--acc);font-style:italic;font-weight:800;letter-spacing:
 body.svt .num,body.svt .v{font-style:italic}
 body.svt nav button.sel{color:var(--acc)} nav button.sel svg{color:var(--acc)!important}
 body:not(.relays) .relayui{display:none!important}
+/* Tap feedback: pressed look right away, pulsing while the box answers, green or red flash after. */
+button:active{transform:scale(.96);filter:brightness(.88)}
+button.busy{animation:bpulse .8s ease-in-out infinite}
+@keyframes bpulse{50%{opacity:.55}}
+button.okf{box-shadow:0 0 0 3px #2fbf71 !important;transition:box-shadow .2s}
+button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 </style>
 </head>
 <body>
@@ -413,7 +419,7 @@ body:not(.relays) .relayui{display:none!important}
     <div class="irow" style="margin-top:8px"><button onclick="cmd('fuel now 0')">E</button><button onclick="cmd('fuel now 0.25')">¼</button><button onclick="cmd('fuel now 0.5')">½</button><button onclick="cmd('fuel now 0.75')">¾</button><button onclick="cmd('fuel now 1')">F</button></div>
     <p class="sub" style="margin:8px 0 0">Do it once now and once more after the tank drops a quarter or more. Then the box reads the tank itself. Sender now <b id="fv">--</b> V</p>
     <p class="sub" style="margin:8px 0 0">Or set it from the drive logs on the card: the first log counts as a full tank, and you say what the gauge shows now.</p>
-    <div class="irow" style="margin-top:8px"><button class="toggle" onclick="fuelFromLogs()">Set gauge from logs</button></div></div>
+    <div class="irow" style="margin-top:8px"><input id="fuelNowIn" type="number" inputmode="decimal" value="0.75" placeholder="Gauge now, 0 to 1"><button class="toggle" onclick="fuelFromLogs()">Set gauge from logs</button></div></div>
   <div class="card"><div class="lbl">Wideband transfer</div>
     <div class="irow"><input id="wbs" placeholder="slope 0.1621"><input id="wbo" placeholder="offset 0.499"></div>
     <div class="irow"><button onclick="saveWb()">Save</button></div></div>
@@ -422,8 +428,9 @@ body:not(.relays) .relayui{display:none!important}
     <div class="irow"><button class="toggle" id="osOn" onclick="cmd('obd safe on')">Safe mode on</button><button class="toggle" id="osOff" onclick="cmd('obd safe off')">Fast mode</button></div>
     <p class="sub" style="margin:8px 0 8px">Oil sender input: pick how it's wired on Board 2.</p>
     <div class="irow"><button class="toggle" id="od1" onclick="cmd('oil div 1')">Straight to the ADC</button><button class="toggle" id="od2" onclick="cmd('oil div 2')">100k / 100k divider</button></div>
-    <div class="sub" style="margin-top:8px">Match oil to your gauge: engine running, type what the gauge reads. Do it once at idle and once revved for the best match. The box assumes a 0-150 psi sender until you do.</div>
-    <div class="irow"><button class="toggle" onclick="oilCal()">Match oil to gauge</button><button class="toggle" onclick="cmd('oil cal reset')">Reset oil scale</button></div></div>
+    <div class="sub" style="margin-top:8px">Match oil to your gauge: engine running, type what the gauge reads in the box below, then tap Match. Do it once at idle and once revved for the best match. The box assumes a 0-150 psi sender until you do.</div>
+    <div class="irow"><input id="oilIn" type="number" inputmode="decimal" placeholder="Gauge psi now"><button class="toggle" onclick="oilCal()">Match oil to gauge</button></div>
+    <div class="irow"><button class="toggle" onclick="cmd('oil cal reset')">Reset oil scale</button></div></div>
   <div class="card"><div class="lbl">Bluetooth log</div>
     <p class="sub" style="margin:4px 0 8px">Every connect try, why it failed, and every drop. Screenshot it after a rough connect.</p>
     <pre id="connLogTxt" style="max-height:220px;overflow:auto;font-size:12px;white-space:pre-wrap;margin:0"></pre>
@@ -638,19 +645,24 @@ async function onDrop(){
   if(liveSt.poll){ clearInterval(liveSt.poll); liveSt.poll=0; }
   await sleep(300); keepLinked(false);
 }
-function fuelFromLogs(){ const v=prompt('Full tank at the first drive log. What does the dash gauge show now? (1 = full, 0.75 = three quarters)','0.75'); if(v==null) return; const f=parseFloat(v); if(!(f>=0&&f<=1)){ toast('Type a number from 0 to 1, like 0.75'); return; } cmd('fuel from logs 1 '+f); }
+function fuelFromLogs(){ const f=parseFloat(val('fuelNowIn')); if(!(f>=0&&f<=1)){ toast('Type what the gauge shows, 0 to 1 (0.75 = three quarters)'); return; } cmd('fuel from logs 1 '+f); }
 // Setup fields: never send an empty or out-of-range value (an empty wideband Save used to set the transfer to 0).
 function saveNum(id,c,lo,hi,whole){ const t=String(val(id)).trim(), v=Number(t); if(!t||!isFinite(v)||v<lo||v>hi||(whole&&!Number.isInteger(v))){ toast(`Type a number from ${lo} to ${hi}`); return; } cmd(c+' '+v); }
 function saveWb(){ const a=Number(String(val('wbs')).trim()), b=Number(String(val('wbo')).trim());
   if(!String(val('wbs')).trim()||!String(val('wbo')).trim()||!isFinite(a)||!isFinite(b)||a<=0||a>1){ toast('Type both numbers, like 0.1621 and 0.499'); return; } cmd('wb '+a+' '+b); }
-function oilCal(){ const v=prompt('What does your oil gauge read right now (psi)?'); if(v==null) return; const p=parseFloat(v); if(!(p>=0&&p<=150)){ toast('Type a number like 45'); return; } cmd('oil cal '+p); }
+function oilCal(){ const p=parseFloat(val('oilIn')); if(!(p>=0&&p<=150)){ toast('Type what the oil gauge reads, like 45'); return; } cmd('oil cal '+p); }
 function cmd(t){
-  if(!cCmd){toast('Not connected');return Promise.resolve()}
+  if(!cCmd){toast('Not connected: tap Connect at the top first'); if(tapBtn&&performance.now()-tapAt<1500){ ackBtn=tapBtn; btnDone(false); } return Promise.resolve()}
   const b=new TextEncoder().encode(t);
   // Music buttons skip the line and don't wait for the box to answer: the box presses the key as soon as it hears it.
   if(t.startsWith('media ')&&cCmd.writeValueWithoutResponse){ cCmd.writeValueWithoutResponse(b).catch(()=>cCmd&&cCmd.writeValue(b).catch(e=>err('Send failed: '+errTxt(e)))); return Promise.resolve(); }
+  // Buttons say what happened: the box answers every button command, so no answer in 3 s is shown too.
+  const quiet=/^(time|loc|win |list$|fills$|get |allstop)/.test(t);
+  if(!quiet){ toast('Sending: '+t); clearTimeout(ackT);
+    btnDone(null); if(tapBtn&&performance.now()-tapAt<1500){ ackBtn=tapBtn; ackBtn.classList.add('busy'); }
+    ackT=setTimeout(()=>{ toast('The box did not answer "'+t+'"'); connLog('no answer to "'+t+'"'); btnDone(false); },3000); }
   // One write at a time, but a write that never finishes can't hold up the rest.
-  writing=writing.then(()=>within(cCmd.writeValue(b),3000,'Sending')).catch(e=>err('Send failed: '+errTxt(e)));
+  writing=writing.then(()=>within(cCmd.writeValue(b),3000,'Sending')).catch(e=>{ clearTimeout(ackT); btnDone(false); toast('Could not send "'+t+'": '+errTxt(e)); connLog('send failed "'+t+'": '+errTxt(e)); err('Send failed: '+errTxt(e)); });
   return writing;
 }
 
@@ -1337,7 +1349,14 @@ function hideSheet(){ $('logSheet').classList.remove('show'); }
 $('sheetSend').onclick=()=>lastLog&&getFile(lastLog,0,'prog2');
 $('sendLast').onclick=()=>lastLog&&getFile(lastLog,0,'prog');
 
+let ackT=0, ackBtn=null, tapBtn=null, tapAt=0;
+// Remember which button was just tapped, so it can show busy / done.
+document.addEventListener('pointerdown',e=>{ const b=e.target.closest&&e.target.closest('button'); if(b){ tapBtn=b; tapAt=performance.now(); } },true);
+document.addEventListener('touchstart',()=>{},{passive:true});   // lets iPhone show the :active pressed look
+function btnDone(ok){ const b=ackBtn; ackBtn=null; if(!b) return; b.classList.remove('busy'); if(ok==null) return;
+  const c=ok?'okf':'badf'; b.classList.add(c); setTimeout(()=>b.classList.remove(c),900); }
 function onEvt(t){
+  if(!/^(obd:|fill_row:)/.test(t)){ clearTimeout(ackT); btnDone(!t.startsWith('err:')); }
   if(t.startsWith('obd:')){ err(t.slice(4)); return; }   // the box's OBD link log, so problems can be read in the car
   if(t.startsWith('log_on:')){ setLog(true,0); toast('Logging to '+t.slice(7)); }
   else if(t.startsWith('log_off:')){ lastLog=t.slice(8); $('sendLast').disabled=false;
