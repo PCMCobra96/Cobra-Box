@@ -25,6 +25,9 @@ int fcount = 0;
 bool have_up = false, have_fwd = false, saved_fwd = false;
 float prev_mph = NAN; uint32_t prev_obd = 0; float dvdt = 0;   // mph per second from the PCM
 bool armed_prev = false;
+// Re-level at every stop: while the car sits still, "down" is taken again from the sensor, so the meter
+// reads 0 g when stopped even if the box shifted in its mount. Forward is kept, squared up to the new down.
+float still_ref[3] = {0, 0, 0}; uint32_t still2_since = 0, last_relevel = 0; bool relevel_saved = true;
 
 constexpr uint8_t WHO_AM_I = 0x0F, CTRL1_XL = 0x10, CTRL3_C = 0x12, OUTX_L_A = 0x28;
 constexpr float LSB_G = 0.000122f;   // +/-4 g range
@@ -162,6 +165,25 @@ void imu_loop() {
     if (stopped) { if (!still_since) still_since = now; if (now - still_since > 3000) set_up_now(); }
     else still_since = 0;
     return;
+  }
+
+  // Stopped (PCM speed under 0.5 mph) and the reading steady within 0.02 g for 1.5 s: re-level.
+  if (stopped) {
+    float d = fabsf(raw[0] - still_ref[0]) + fabsf(raw[1] - still_ref[1]) + fabsf(raw[2] - still_ref[2]);
+    if (!still2_since || d > 0.02f) { memcpy(still_ref, raw, sizeof still_ref); still2_since = now; }
+    else if (now - still2_since > 1500 && now - last_relevel >= 100) {
+      last_relevel = now;
+      float u[3] = {raw[0], raw[1], raw[2]};
+      if (norm(u)) {
+        for (int i = 0; i < 3; i++) up[i] += 0.1f * (u[i] - up[i]);   // ~1 s to settle
+        norm(up);
+        if (have_fwd) { float k = dot(fwd, up); for (int i = 0; i < 3; i++) fwd[i] -= k * up[i]; norm(fwd); }
+        relevel_saved = false;
+      }
+    }
+  } else {
+    still2_since = 0;
+    if (!relevel_saved) { save(); relevel_saved = true; }   // keep the latest level for the next key-on
   }
 
   float h[3]; level(h);
