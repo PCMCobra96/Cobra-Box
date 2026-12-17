@@ -242,7 +242,9 @@ void handle(String cmd) {
   if (cmd == "cal fuel full")  { settings.fuel_v_full = live.fuel_v;  settings_save(); evt("msg:full = " + n(live.fuel_v, 3) + " V"); return; }
   if (cmd.startsWith("wb ")) {   // "wb <slope> <offset>"  lambda = slope*V + offset
     int sp = cmd.indexOf(' ', 3);
-    settings.wb_slope = cmd.substring(3, sp).toFloat(); settings.wb_offset = cmd.substring(sp + 1).toFloat();
+    float sl = sp > 3 ? cmd.substring(3, sp).toFloat() : 0, of = sp > 3 ? cmd.substring(sp + 1).toFloat() : 0;
+    if (sp < 0 || sl <= 0 || sl > 1 || of < -1 || of > 2) { evt("err:wideband transfer needs a slope (0-1) and an offset"); return; }
+    settings.wb_slope = sl; settings.wb_offset = of;
     settings_save(); evt("msg:wideband transfer saved"); return;
   }
   if (cmd.startsWith("passkey ")) {
@@ -251,7 +253,7 @@ void handle(String cmd) {
     else evt("err:passkey must be 6 digits");
     return;
   }
-  if (cmd.startsWith("slot ")) { int v = cmd.substring(5).toInt(); if (v >= 0 && v <= 7) { settings.tune_slot = v; settings_save(); evt("msg:tune slot " + String(v)); } else evt("err:slot 0-7"); return; }
+  if (cmd.startsWith("slot ")) { String a = cmd.substring(5); a.trim(); if (!a.length() || !isdigit((unsigned char)a[0])) { evt("err:slot 0-7"); return; } int v = a.toInt(); if (v >= 0 && v <= 7) { settings.tune_slot = v; settings_save(); evt("msg:tune slot " + String(v)); } else evt("err:slot 0-7"); return; }
   if (cmd.startsWith("media ")) { evt((media_press(cmd.substring(6)) ? "ok:" : "err:") + cmd); return; }
   if (cmd == "status") { evt("msg:" + status_line()); return; }
   if (cmd.startsWith("time ")) {   // "time <unix> <minutes east of UTC>" from the page on connect (names the QH logs)
@@ -302,6 +304,14 @@ void send_g() {
   static char out[320];
   char a[5][16], b[5][16];
   int ts = gps_good() ? 2 : (!isnan(live.fused_mph) && millis() - live.fused_ms < 100) ? 1 : 0;
+  // Only G, RPM and MPH change fast: the rest (sensor state, peaks, GPS, clutch) goes once a second.
+  static uint8_t gn = 0;
+  if (gn++ % 20 != 0) {
+    int len = snprintf(out, sizeof(out), "{\"f\":\"G\",\"x\":%s,\"y\":%s,\"r\":%s,\"m\":%s}",
+      nb(a[0], live.g_lat, 2), nb(a[1], live.g_long, 2), nb(b[0], live.rpm, 0), nb(b[1], live.mph, 1));
+    live_send(out, min(len, (int)sizeof(out) - 1));
+    return;
+  }
   int len = snprintf(out, sizeof(out),
     "{\"f\":\"G\",\"i\":%d,\"x\":%s,\"y\":%s,\"am\":%s,\"bm\":%s,\"lm\":%s,\"r\":%s,\"m\":%s,"
     "\"gp\":%d,\"gs\":%d,\"gm\":%s,\"cl\":%d,\"rg\":%d,\"ts\":%d}",
@@ -349,10 +359,14 @@ void send_frame(int frame) {
     s = "{\"f\":\"A\",\"rpm\":" + n(live.rpm, 0) + ",\"mph\":" + n(live.mph, 1) + ",\"g\":" + String(live.gear) +
         ",\"tp\":" + n(live.tp_pct, 0) + ",\"afr\":" + n(live.afr, 2) + ",\"oil\":" + n(live.oil_psi, 0) + ",\"fp\":" + n(live.fuel_psi, 1) +
         ",\"spk\":" + n(live.spark_deg, 1) + ",\"ect\":" + n(live.ect_f, 0) + ",\"iat\":" + n(live.iat_f, 0) + ",\"eg\":" + String(live.eco_gear) +
-        ",\"obd\":" + String(live.obd_ok_ms && millis() - live.obd_ok_ms < 2000 ? 1 : 0) +
+        ",\"ov\":" + n(live.oil_v, 2) + ",\"obd\":" + String(live.obd_ok_ms && millis() - live.obd_ok_ms < 2000 ? 1 : 0);
+    // Slow-changing status fields ride along only once a second (every 10th A frame): about 40% less to send.
+    static uint8_t slow_n = 0;
+    if (slow_n++ % 10 == 0) s = s +
         // oh: PCM readings per second, om: 0 polling / 1 streaming, qh: QuarterHorse 0 none / 1 connected / 2 logging, qn: samples in its log
         ",\"oh\":" + String(live.obd_hz) + ",\"om\":" + String(obd_mode()) + ",\"qh\":" + String(qh_logging() ? 2 : (live.qh_ms && millis() - live.qh_ms < 2000) ? 1 : 0) +
-        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + ",\"ov\":" + n(live.oil_v, 2) + ",\"od\":" + String(settings.oil_div, 1) + ",\"os\":" + String(settings.obd_safe ? 1 : 0) + "}";
+        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + ",\"od\":" + String(settings.oil_div, 1) + ",\"os\":" + String(settings.obd_safe ? 1 : 0);
+    s += "}";
   } else {
     s = "{\"f\":\"B\",\"mpg\":" + n(live.mpg_inst, 1) + ",\"trip\":" + n(live.mpg_trip, 1) + ",\"mi\":" + n(live.trip_miles, 1) +
         ",\"gal\":" + n(live.fuel_gal, 1) + ",\"fv\":" + n(live.fuel_v, 2) + ",\"ff\":" + n(live.fuel_fast, 2) + ",\"vb\":" + n(live.vbat, 1) +

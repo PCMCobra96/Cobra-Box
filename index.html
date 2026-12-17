@@ -407,7 +407,7 @@ body:not(.relays) .relayui{display:none!important}
     <div class="irow"><button onclick="cmd('qh start')">Start</button><button onclick="cmd('qh stop')">Stop</button><button onclick="cmd('qh status')">Status</button><button onclick="cmd('status')">Box status</button></div>
     <p class="sub" style="margin:8px 0 0">With the QuarterHorse plugged into the box, a fast log (50 samples a second, same file as the laptop logger) starts by itself when the engine runs and closes 20 s after it stops. Find it in Logs as fastlog_… and Send it like any log. Stop turns auto logging off until Start.</p></div>
   <div class="card"><div class="lbl">F3 tune slot in use</div>
-    <div class="irow"><input id="slot" type="number" inputmode="numeric" placeholder="0 to 7"><button onclick="cmd('slot '+val('slot'))">Save</button></div></div>
+    <div class="irow"><input id="slot" type="number" inputmode="numeric" placeholder="0 to 7"><button onclick="saveNum('slot','slot',0,7,true)">Save</button></div></div>
   <div class="card"><div class="lbl">Fuel sender</div>
     <p class="sub" style="margin:6px 0 0">Tap what your dash fuel gauge shows right now:</p>
     <div class="irow" style="margin-top:8px"><button onclick="cmd('fuel now 0')">E</button><button onclick="cmd('fuel now 0.25')">¼</button><button onclick="cmd('fuel now 0.5')">½</button><button onclick="cmd('fuel now 0.75')">¾</button><button onclick="cmd('fuel now 1')">F</button></div>
@@ -416,7 +416,7 @@ body:not(.relays) .relayui{display:none!important}
     <div class="irow" style="margin-top:8px"><button class="toggle" onclick="fuelFromLogs()">Set gauge from logs</button></div></div>
   <div class="card"><div class="lbl">Wideband transfer</div>
     <div class="irow"><input id="wbs" placeholder="slope 0.1621"><input id="wbo" placeholder="offset 0.499"></div>
-    <div class="irow"><button onclick="cmd('wb '+val('wbs')+' '+val('wbo'))">Save</button></div></div>
+    <div class="irow"><button onclick="saveWb()">Save</button></div></div>
   <div class="card"><div class="lbl">PCM link and oil input</div>
     <p class="sub" style="margin:4px 0 8px">If the pill says PCM 0/s with the key on, turn on safe mode: the box restarts and talks to the PCM the slow, plain way. Its OBD messages show in the ⚠ list.</p>
     <div class="irow"><button class="toggle" id="osOn" onclick="cmd('obd safe on')">Safe mode on</button><button class="toggle" id="osOff" onclick="cmd('obd safe off')">Fast mode</button></div>
@@ -429,7 +429,7 @@ body:not(.relays) .relayui{display:none!important}
     <p class="sub" style="margin:8px 0 0">The clutch switch sets itself up after about 5 seconds of steady cruising in 3rd, 4th or 5th. Press the pedal here to check it reads "pressed".</p></div>
   <div class="card"><div class="lbl">Trip and security</div>
     <div class="irow"><button onclick="cmd('trip reset')">Reset trip</button></div>
-    <div class="irow"><input id="pk" type="number" placeholder="New 6-digit passkey"><button onclick="cmd('passkey '+val('pk'))">Set</button></div>
+    <div class="irow"><input id="pk" type="number" placeholder="New 6-digit passkey"><button onclick="saveNum('pk','passkey',100000,999999,true)">Set</button></div>
     <p class="sub" style="margin:8px 0 0">Battery <b id="vb">--</b> V · Coolant <b id="ect">--</b>°F · Intake <b id="iat">--</b>°F · Spark <b id="spk">--</b>°</p></div>
 </section>
 
@@ -630,6 +630,10 @@ async function onDrop(){
   await sleep(300); keepLinked(false);
 }
 function fuelFromLogs(){ const v=prompt('Full tank at the first drive log. What does the dash gauge show now? (1 = full, 0.75 = three quarters)','0.75'); if(v==null) return; const f=parseFloat(v); if(!(f>=0&&f<=1)){ toast('Type a number from 0 to 1, like 0.75'); return; } cmd('fuel from logs 1 '+f); }
+// Setup fields: never send an empty or out-of-range value (an empty wideband Save used to set the transfer to 0).
+function saveNum(id,c,lo,hi,whole){ const t=String(val(id)).trim(), v=Number(t); if(!t||!isFinite(v)||v<lo||v>hi||(whole&&!Number.isInteger(v))){ toast(`Type a number from ${lo} to ${hi}`); return; } cmd(c+' '+v); }
+function saveWb(){ const a=Number(String(val('wbs')).trim()), b=Number(String(val('wbo')).trim());
+  if(!String(val('wbs')).trim()||!String(val('wbo')).trim()||!isFinite(a)||!isFinite(b)||a<=0||a>1){ toast('Type both numbers, like 0.1621 and 0.499'); return; } cmd('wb '+a+' '+b); }
 function oilCal(){ const v=prompt('What does your oil gauge read right now (psi)?'); if(v==null) return; const p=parseFloat(v); if(!(p>=0&&p<=150)){ toast('Type a number like 45'); return; } cmd('oil cal '+p); }
 function cmd(t){
   if(!cCmd){toast('Not connected');return Promise.resolve()}
@@ -645,10 +649,15 @@ function cmd(t){
 function chip(id,on,cls){const c=$(id);c.classList.toggle('show',!!on);c.classList.toggle(cls,!!on)}
 // A frame may arrive in pieces if the Bluetooth link only carries short messages: join them until the closing brace.
 let liveBuf='';
+const SLOW_A=['oh','om','qh','qn','as','ka','kc','od','os']; let slowA={};
+const SLOW_G=['i','am','bm','lm','gs','gm','cl','rg','ts']; let slowG={i:2};
 function onLivePiece(t){ if(t[0]==='{') liveBuf=t; else if(liveBuf) liveBuf+=t; else return;
   if(liveBuf.endsWith('}')){ const s=liveBuf; liveBuf=''; onLive(s); } else if(liveBuf.length>2000) liveBuf=''; }
 function onLive(txt){
   let d; try{d=JSON.parse(txt)}catch{return}
+  // The box sends A's slow status fields (PCM rate, knock, oil input setting...) once a second: fill them in from the last full one.
+  if(d.f==='A'){ if(d.oh!==undefined) SLOW_A.forEach(k=>slowA[k]=d[k]); else d=Object.assign({},slowA,d); }
+  if(d.f==='G'){ if(d.gp!==undefined) SLOW_G.forEach(k=>slowG[k]=d[k]); else d=Object.assign({},slowG,d); }
   // Oil: the box's oil input has no voltage divider fitted, but box firmware before "od" assumed one and
   // doubled the volts (30 psi read as ~70). Undo that here until the box reports its own setting.
   if(d.f==='A'&&d.oil!=null&&d.od==null) d.oil=Math.max(0,d.oil/2-6.25);
@@ -787,12 +796,16 @@ function slBtnTxt(){ $('slBtn').textContent=slOn?'On':'Off'; $('slBtn').classLis
 slBtnTxt();
 function slFeed(rpm){ if(rpm==null) return; const now=performance.now();
   if(rpm!==slR.rpm){ const dt=(now-slR.t)/1000; slR.rate=(dt>0.04&&dt<1)?(rpm-slR.rpm)/dt:0; slR.rpm=rpm; slR.t=now; } }
+let slLastK=-1;
 function slFrame(){
   const now=performance.now(), age=Math.min(0.3,(now-slR.t)/1000);
   const est=slR.rpm+(slR.rate>0?slR.rate*age:0);
   const target=slGear>=1&&slGear<=4?slTg[slGear-1]:6500, start=target-2000;
   const p=slOn&&slGear!==5&&now-slR.t<1500?Math.max(0,Math.min(1,(est-start)/2000)):0;
   slP=p; slEst=now-slR.t<1500?est:0;
+  const pk=p<=0?0:Math.round(p*200);
+  if(pk===slLastK||document.hidden){ requestAnimationFrame(slFrame); return; }
+  slLastK=pk;
   const fl=$('slFlash'), L=$('slL'), R=$('slR');
   document.body.classList.toggle('slon',p>0);
   if(p<=0){ L.style.width=R.style.width='0'; fl.classList.remove('flash'); }
@@ -924,9 +937,11 @@ function clSmall(c,x,y,r,lo,hi,val,lblLo,lblHi,icon,redLo,redHi){
 }
 // Warning lamps in the bar under the gauges.
 const LAMPS=[[2,'OIL','#ff2a2a'],[4|16,'TEMP','#ff2a2a'],[1|32|64,'LEAN','#ff2a2a'],[1024,'FUEL PSI','#ff2a2a'],[2048,'IMRC','#ffb000'],[256,'LOW FUEL','#ffb000'],[4096,'OIL CHG','#ffb000'],[8,'CHARGE','#ff2a2a'],[512,'WB','#ffb000']];
-function clDraw(){
+let clLast=0;
+function clDraw(now){
   requestAnimationFrame(clDraw);
-  if(!document.body.classList.contains('clview')) return;
+  if(document.hidden||!document.body.classList.contains('clview')||now-clLast<32) return;   // 30 frames a second is plenty
+  clLast=now;
   // Re-measure whenever the on-screen size differs from the last layout (Bluefy can report the old,
   // portrait size during the rotation, which stretched the whole cluster).
   { const cv=$('clCv'); if(!clG||cv.clientWidth!==clW||cv.clientHeight!==clH||Math.min(3,devicePixelRatio||1)!==clDpr) clSize(); }
@@ -1107,8 +1122,9 @@ function glFrame(now){
   for(const k of ['rpm','mph']){ const g=GL[k]; if(g.v==null) continue;
     const age=now-g.t, ahead=(age>250?0:Math.min(100,age))/1000, target=g.v+g.r*ahead;
     g.s+= (target-g.s)*Math.min(1,dt/70);
-    const v=Math.max(0,g.s), el=$(k);
-    el.textContent=k==='rpm'?Number(Math.round(v/10)*10).toLocaleString('en-US',{maximumFractionDigits:0}):fmt(v); }
+    if(document.hidden) continue;
+    const v=Math.max(0,g.s), t=k==='rpm'?Number(Math.round(v/10)*10).toLocaleString('en-US',{maximumFractionDigits:0}):fmt(v);
+    if(g.txt!==t){ g.txt=t; $(k).textContent=t; } }
   requestAnimationFrame(glFrame);
 }
 /* '96 Cobra-style tach on the upright Drive screen (canvas), fed by the same glide values as the numbers */
@@ -1127,14 +1143,26 @@ function relToggle(){ relOn=!relOn; LS.set('relays',relOn?'on':'off'); relApply(
 relApply();
 function svtToggle(){ svtOn=!svtOn; LS.set('svt',svtOn?'on':'off'); svtApply(); }
 svtApply();
-function svtDraw(){
+// Lean drawing: at most 30 frames a second, nothing redrawn when the needle and numbers haven't moved,
+// and the dial face (gradients, ticks, numerals, logo) drawn once into a cache and copied each frame.
+let svtLast=0, svtKey='', svtFace=null, svtFaceKey='';
+function svtDraw(now){
   requestAnimationFrame(svtDraw);
+  if(document.hidden||now-svtLast<32) return;
   const cv=$('svtCv'); if(!svtOn||!cv.offsetParent) return;
   const dpr=Math.min(3,devicePixelRatio||1), W=cv.clientWidth, H=cv.clientHeight;
+  const mph0=GL.mph.s==null?null:Math.round(Math.max(0,GL.mph.s)), rpm0=GL.rpm.s==null?0:Math.round(Math.max(0,GL.rpm.s)/10);
+  const adv0=$('adv'), key=[W,H,dpr,mph0,rpm0,$('gear').textContent,adv0.classList.contains('show')?adv0.className+adv0.textContent:''].join('|');
+  if(key===svtKey) return;
+  svtKey=key; svtLast=now;
   if(cv.width!==Math.round(W*dpr)){ cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); }
   const c=cv.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,W,H);
   const R=Math.min(H*0.47,W*0.44), cx=W*0.5, cy=H*0.5, A0=Math.PI*0.75, A1=Math.PI*2.25, MAX=8000;
   const ang=v=>A0+(A1-A0)*Math.min(1,Math.max(0,v/MAX));
+  let g; const fk=W+'|'+H+'|'+dpr;
+  if(svtFaceKey===fk&&svtFace){ c.setTransform(1,0,0,1,0,0); c.drawImage(svtFace,0,0); c.setTransform(dpr,0,0,dpr,0,0); }
+  else { svtFaceKey=fk; svtFace=document.createElement('canvas'); svtFace.width=cv.width; svtFace.height=cv.height;
+  const c0=c; { const c=svtFace.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0);
   // chrome bezel + white face
   let g=c.createLinearGradient(0,cy-R-8,0,cy+R+8); g.addColorStop(0,'#f2f3f5'); g.addColorStop(.5,'#7d828a'); g.addColorStop(1,'#d9dbdf');
   c.beginPath(); c.arc(cx,cy,R+7,0,2*Math.PI); c.fillStyle=g; c.fill();
@@ -1153,6 +1181,7 @@ function svtDraw(){
   // red italic SVT logo
   c.save(); c.translate(cx,cy-R*0.36); c.transform(1,0,-0.22,1,0,0); c.font=`900 ${Math.round(R*0.2)}px -apple-system,system-ui,sans-serif`;
   c.fillStyle=SONIC; c.strokeStyle='#0b3a66'; c.lineWidth=1; c.fillText('SVT',0,0); c.strokeText('SVT',0,0); c.restore();
+  c0.setTransform(1,0,0,1,0,0); c0.drawImage(svtFace,0,0); c0.setTransform(dpr,0,0,dpr,0,0); } }
   // speed LCD (orange on black) + gear box
   const mph=GL.mph.s==null?null:Math.max(0,GL.mph.s), rpm=GL.rpm.s==null?0:Math.max(0,GL.rpm.s);
   const lw=R*0.4, lh=R*0.21, lx=cx-R*0.3, ly=cy+R*0.38;   // sits between the 0 and 8 numerals
