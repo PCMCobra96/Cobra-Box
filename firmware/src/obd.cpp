@@ -39,7 +39,7 @@ uint32_t last_pkt_ms = 0, stream_start_ms = 0;
 int rapid_step = 0;
 // Trouble codes: 1 = read (mode 03), 2 = clear (mode 04). Streaming is paused for it and set up again after.
 int dtc_req = 0, dtc_step = 0;
-String dtc_cmds[4]; int n_dtc = 0;
+String dtc_cmds[5]; int n_dtc = 0;
 
 // IMRC + status flags memory reads (polling mode): header to the PCM, reads, header back to broadcast.
 const char* DMR_STEPS[] = {"ATSHC410F1", "230010141", "230004821", "230009521", "230013FC1", "230001A41", "230010881", "ATSH616AF1"};
@@ -54,6 +54,7 @@ const int8_t SEQ_FULL_P[] = {1, 2, 3, 4, 5, 6};
 const int8_t SEQ_WB_P[]   = {5};
 bool phys_hdr = false;     // true = header C4 10 F1 for all requests
 int hdr_step = 0;
+String post_cmd;           // one follow-up command after the current reply (header back after stopping packets)
 const int8_t* dmr_seq = SEQ_FULL; int dmr_len = sizeof(SEQ_FULL); int dmr_pos = 0;
 int dmr_step = -1;
 uint32_t last_dmr = 0;
@@ -326,7 +327,7 @@ String parse_dtcs(const String& r) {
 
 void start_dtc() {
   n_dtc = 0;
-  if (mode == Mode::Stream) dtc_cmds[n_dtc++] = "2A00010203040506";   // stop the packets so the answer isn't buried
+  if (mode == Mode::Stream) { dtc_cmds[n_dtc++] = "2A0001020304051"; dtc_cmds[n_dtc++] = "2A00061"; }   // stop the packets so the answer isn't buried
   dtc_cmds[n_dtc++] = "ATSH616AF1";
   dtc_cmds[n_dtc++] = dtc_req == 2 ? "04" : "03";
   mode = Mode::Poll; dtc_step = 0; send(dtc_cmds[0]); st = St::Dtc;
@@ -339,7 +340,10 @@ void rapid_failed(const char* why) {
   olog(String("OBD: PCM streaming didn't start (") + why + "), polling instead");
   if (rapid_fails >= 1) rapid_off = true;   // CDAN4 confirms the defines but never sends packets: one try is enough
   mode = Mode::Poll;
-  send(phys_hdr ? "ATSHC410F1" : "ATSH616AF1"); st = St::Waiting; pending_pid = 0;
+  // Tell the PCM to stop any packets it may be sending (rate 00 = stop): a PCM still streaming on its own
+  // would crowd out every polled answer (PCM 0/s). The header for polling goes right after.
+  // Same 5-packet limit as the start request: packets 1-5, then 6.
+  send("2A0001020304051"); post_cmd = String("2A00061|") + (phys_hdr ? "ATSHC410F1" : "ATSH616AF1"); st = St::Waiting; pending_pid = 0;
 }
 }  // namespace
 
@@ -492,6 +496,11 @@ void obd_loop() {
           }
         } else if (prompt && pending_pid) decode(pending_pid, rx);
         st = St::Idle;
+        if (post_cmd.length()) {   // queued follow-ups, '|' between commands
+          int bar = post_cmd.indexOf('|');
+          send(bar < 0 ? post_cmd : post_cmd.substring(0, bar)); post_cmd = bar < 0 ? String("") : post_cmd.substring(bar + 1);
+          pending_pid = 0; dmr_step = -1; st = St::Waiting;
+        }
       }
       break;
     case St::Stream: break;

@@ -424,6 +424,10 @@ body:not(.relays) .relayui{display:none!important}
     <div class="irow"><button class="toggle" id="od1" onclick="cmd('oil div 1')">Straight to the ADC</button><button class="toggle" id="od2" onclick="cmd('oil div 2')">100k / 100k divider</button></div>
     <div class="sub" style="margin-top:8px">Match oil to your gauge: engine running, type what the gauge reads. Do it once at idle and once revved for the best match. The box assumes a 0-150 psi sender until you do.</div>
     <div class="irow"><button class="toggle" onclick="oilCal()">Match oil to gauge</button><button class="toggle" onclick="cmd('oil cal reset')">Reset oil scale</button></div></div>
+  <div class="card"><div class="lbl">Bluetooth log</div>
+    <p class="sub" style="margin:4px 0 8px">Every connect try, why it failed, and every drop. Screenshot it after a rough connect.</p>
+    <pre id="connLogTxt" style="max-height:220px;overflow:auto;font-size:12px;white-space:pre-wrap;margin:0"></pre>
+    <div class="irow" style="margin-top:8px"><button class="toggle" onclick="navigator.clipboard&&navigator.clipboard.writeText(localStorage.getItem('connLog')||'').then(()=>toast('Copied'),()=>toast('Copy not allowed here: take a screenshot'))">Copy</button><button class="toggle" onclick="localStorage.removeItem('connLog');connLog('log cleared')">Clear</button></div></div>
   <div class="card"><div class="lbl">Sensors in the box</div>
     <div class="kv"><span>GPS</span><span id="sGps">--</span><span>Clutch switch</span><span id="sClu">--</span><span>G sensor</span><span id="sImu">--</span></div>
     <p class="sub" style="margin:8px 0 0">The clutch switch sets itself up after about 5 seconds of steady cruising in 3rd, 4th or 5th. Press the pedal here to check it reads "pressed".</p></div>
@@ -537,7 +541,10 @@ $('setupBtn').onclick=()=>show('setup');
 /* Bluetooth */
 // Connecting: the first time needs a tap (the browser's device picker). After that the page connects by itself
 // when it opens, when it comes back to the front, and after any dropout, retrying until it's back.
-let linking=false, wantLink=false, linkTries=0, pairFails=0;
+let linking=false, wantLink=false, linkTries=0, pairFails=0, linkedAt=0;
+// Connection history (Setup > Bluetooth log): every try, failure reason, connect and drop, kept across reloads.
+function connLog(t){ const a=JSON.parse(localStorage.getItem('connLog')||'[]'); a.push(new Date().toLocaleTimeString()+' '+t); while(a.length>60) a.shift();
+  localStorage.setItem('connLog',JSON.stringify(a)); const el=document.getElementById('connLogTxt'); if(el) el.textContent=a.slice().reverse().join('\n'); }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const within=(p,ms,what)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error(what+' took too long')),ms))]);
 function setDev(d){ if(dev===d) return; dev=d; dev.addEventListener('gattserverdisconnected',onDrop); }
@@ -565,7 +572,7 @@ async function keepLinked(loud,maxTries=40){
     for(linkTries=0; wantLink&&!cCmd&&linkTries<maxTries; linkTries++){
       $('connTxt').textContent=linkTries?'Connecting · '+(linkTries+1):'Connecting';
       try{ await link(); pairFails=0; return; }
-      catch(e){ if(loud&&linkTries===0) err('Connect try failed: '+errTxt(e)); try{dev.gatt.disconnect()}catch(_){}
+      catch(e){ connLog('try '+(linkTries+1)+' failed: '+errTxt(e)); if(loud&&linkTries===0) err('Connect try failed: '+errTxt(e)); try{dev.gatt.disconnect()}catch(_){}
                 // Connects, then fails at the encrypted step every time = the iPhone and the box disagree about the
                 // pairing. Retrying can't fix that, so stop and say what will.
                 if(/pair|auth|encrypt|insufficient|security|Pairing/i.test(errTxt(e))) pairFails++;
@@ -589,7 +596,7 @@ async function link(){
   hook(fch,e=>onChunk(e.target.value));
   // One at a time: iOS refuses overlapping descriptor writes. LIVE first so data flows as soon as possible.
   await within(live.startNotifications(),6000,'Pairing'); await evt.startNotifications(); await fch.startNotifications();
-  cCmd=cc; timeSent=false; writing=Promise.resolve();
+  cCmd=cc; timeSent=false; writing=Promise.resolve(); linkedAt=Date.now(); connLog('connected (try '+(linkTries+1)+')');
   document.body.classList.add('on'); $('connTxt').textContent='Connected';
   // If no live data shows up within 3 s, say so and fall back to reading the value directly.
   clearTimeout(liveSt.t); liveSt.t=setTimeout(liveCheck,3000);
@@ -603,6 +610,7 @@ async function autoLink(){
     else if(LS.get('boxKnown')) $('connTxt').textContent='Tap to connect';
   }catch(e){ $('connTxt').textContent='Connect'; }
 }
+connLog('page opened'+(navigator.bluetooth&&navigator.bluetooth.getDevices?'':' (no remembered-device support)'));
 autoLink();
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&!cCmd) autoLink(); });
 const liveSt={n:0,bad:0,err:'',ch:null,t:0,poll:0};
@@ -625,6 +633,7 @@ function liveCheck(){
   else if(liveSt.n===0) err('Still no live data from the box');
 }
 async function onDrop(){
+  if(cCmd) connLog('dropped after '+((Date.now()-linkedAt)/1000).toFixed(1)+' s, '+liveSt.n+' messages');
   document.body.classList.remove('on'); cCmd=null; $('connTxt').textContent='Reconnecting';
   if(liveSt.poll){ clearInterval(liveSt.poll); liveSt.poll=0; }
   await sleep(300); keepLinked(false);
