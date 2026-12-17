@@ -377,7 +377,15 @@ void obd_loop() {
     // Listening: one line per packet.
     while (obd.available()) {
       char ch = (char)obd.read();
-      if (ch == '\r' || ch == '\n') { if (rx.length()) { rx.toUpperCase(); decode_packet(rx); } rx = ""; }
+      if (ch == '\r' || ch == '\n') {
+        if (rx.length()) {
+          rx.toUpperCase();
+          // Test aid: the first 30 lines heard while streaming go to the log as-is, decoded or not.
+          static int raw_logs = 0; if (raw_logs < 30) { raw_logs++; olog("OBD stream line: " + rx); }
+          decode_packet(rx);
+        }
+        rx = "";
+      }
       else if (ch == '>') { send("ATMA"); rx = ""; }   // adapter stopped listening (buffer full): listen again
       else if (ch != ' ') rx += ch;
       if (rx.length() > 64) rx = "";
