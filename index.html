@@ -502,7 +502,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 <script>
 // Self-update: a plain refresh is enough. version.json is fetched fresh (never cached); if it names a
 // newer version than this copy, the page reloads itself at ?v=<new>, which the phone has never cached.
-const APP_V=35;
+const APP_V=36;
 (function(){
   try{
     const q=new URLSearchParams(location.search), seen=+q.get('v')||0;
@@ -607,6 +607,7 @@ async function keepLinked(loud,maxTries=40){
     if(!cCmd) $('connTxt').textContent=maxTries<40?'Tap to connect':'Connect';
   } finally { linking=false; }
 }
+let hiT=0;
 const hooked=new WeakSet();
 function hook(ch,fn){ if(hooked.has(ch)) return; hooked.add(ch); ch.addEventListener('characteristicvaluechanged',fn); }
 async function link(){
@@ -621,6 +622,8 @@ async function link(){
   // One at a time: iOS refuses overlapping descriptor writes. LIVE first so data flows as soon as possible.
   await within(live.startNotifications(),6000,'Pairing'); await within(evt.startNotifications(),4000,'Box messages'); await within(fch.startNotifications(),4000,'Log download channel');
   cCmd=cc; timeSent=false; writing=Promise.resolve(); linkedAt=Date.now(); connLog('connected (try '+(linkTries+1)+')');
+  // Tell the box a page is reading, now and every 2 s: it only sends full-speed data to a page that says hi.
+  cmd('hi'); clearInterval(hiT); hiT=setInterval(()=>{ if(cCmd) cmd('hi'); else clearInterval(hiT); },2000);
   document.body.classList.add('on'); $('connTxt').textContent='Connected';
   // If no live data shows up within 3 s, say so and fall back to reading the value directly.
   clearTimeout(liveSt.t); liveSt.t=setTimeout(liveCheck,3000);
@@ -674,14 +677,14 @@ function cmd(t){
   // Music buttons skip the line and don't wait for the box to answer: the box presses the key as soon as it hears it.
   if(t.startsWith('media ')&&cCmd.writeValueWithoutResponse){ cCmd.writeValueWithoutResponse(b).catch(()=>cCmd&&cCmd.writeValue(b).catch(e=>err('Send failed: '+errTxt(e)))); return Promise.resolve(); }
   // Buttons say what happened: the box answers every button command, so no answer in 3 s is shown too.
-  const quiet=/^(time|loc|win |list$|fills$|get |allstop)/.test(t);
+  const quiet=/^(hi$|time|loc|win |list$|fills$|get |allstop)/.test(t);
   if(!quiet){ toast('Sending: '+t); clearTimeout(ackT);
     btnDone(null); if(tapBtn&&performance.now()-tapAt<1500){ ackBtn=tapBtn; ackBtn.classList.add('busy'); }
     ackT=setTimeout(()=>{ toast('The box did not answer "'+t+'"'); connLog('no answer to "'+t+'"'); btnDone(false); },3000); }
   // One write at a time, but a write that never finishes can't hold up the rest.
   // With-response write: iOS can silently drop a without-response write, so button commands always ask for
   // the box's confirmation at the Bluetooth level.
-  writing=writing.then(()=>within(cCmd.writeValueWithResponse?cCmd.writeValueWithResponse(b):cCmd.writeValue(b),3000,'Sending')).catch(e=>{ clearTimeout(ackT); btnDone(false); toast('Could not send "'+t+'": '+errTxt(e)); connLog('send failed "'+t+'": '+errTxt(e)); err('Send failed: '+errTxt(e)); });
+  writing=writing.then(()=>within(cCmd.writeValueWithResponse?cCmd.writeValueWithResponse(b):cCmd.writeValue(b),3000,'Sending')).catch(e=>{ if(t==='hi'){ connLog('keepalive failed: '+errTxt(e)); return; } clearTimeout(ackT); btnDone(false); toast('Could not send "'+t+'": '+errTxt(e)); connLog('send failed "'+t+'": '+errTxt(e)); err('Send failed: '+errTxt(e)); });
   return writing;
 }
 
@@ -1377,11 +1380,22 @@ $('sendLast').onclick=()=>lastLog&&getFile(lastLog,0,'prog');
 
 let ackT=0, ackBtn=null, tapBtn=null, tapAt=0;
 // Remember which button was just tapped, so it can show busy / done.
-document.addEventListener('pointerdown',e=>{ const b=e.target.closest&&e.target.closest('button'); if(b){ tapBtn=b; tapAt=performance.now(); } },true);
+document.addEventListener('pointerdown',e=>{ const b=e.target.closest&&e.target.closest('button'); if(b){ tapBtn=b; tapAt=performance.now(); pickToggle(b); } },true);
+// A setting pair (Safe mode on/off, Normal/Streaming, ...): the tapped one lights up right away in the
+// app's highlight colour. If the box doesn't take it, the pair goes back to what the box last said.
+function pickToggle(b){
+  if(!b.classList.contains('toggle')||!/cmd\(/.test(b.getAttribute('onclick')||'')) return;
+  const sib=[...b.parentElement.children].filter(x=>x.classList&&x.classList.contains('toggle')&&/cmd\(/.test(x.getAttribute('onclick')||''));
+  if(sib.length<2) return;
+  b._prev=sib.map(x=>[x,x.classList.contains('lit')]);
+  sib.forEach(x=>x.classList.toggle('lit',x===b));
+}
 document.addEventListener('touchstart',()=>{},{passive:true});   // lets iPhone show the :active pressed look
 function btnDone(ok){ const b=ackBtn; ackBtn=null; if(!b) return; b.classList.remove('busy'); if(ok==null) return;
+  if(!ok&&b._prev){ b._prev.forEach(([x,l])=>x.classList.toggle('lit',l)); } b._prev=null;
   const c=ok?'okf':'badf'; b.classList.add(c); setTimeout(()=>b.classList.remove(c),900); }
 function onEvt(t){
+  if(t==='err:hi'||t==='ok:hi') return;   // older box firmware answers the keepalive; not a button reply
   if(!/^(obd:|fill_row:)/.test(t)){ clearTimeout(ackT); btnDone(!t.startsWith('err:')); }
   if(t.startsWith('obd:')){ err(t.slice(4)); return; }   // the box's OBD link log, so problems can be read in the car
   if(t.startsWith('log_on:')){ setLog(true,0); toast('Logging to '+t.slice(7)); }

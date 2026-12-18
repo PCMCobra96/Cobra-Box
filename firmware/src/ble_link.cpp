@@ -56,6 +56,11 @@ struct CmdMsg { char s[64]; };
 // Bluefy's link: iOS often keeps the media-remote (HID) link as the first connection, with a small MTU,
 // so data pieces are sized from the link that subscribed to LIVE, not from connection 0.
 volatile uint16_t live_conn = 0xFFFF;
+// Last time the phone page wrote anything (it says "hi" every 2 s). iOS keeps the box's link open on its own
+// (media remote) and restores saved subscriptions, so without this the box kept blasting 30 data messages a
+// second into a link no page was reading: the link backed up, and Bluefy's connect steps and button writes
+// timed out ("Finding the box service / Reading the box / Sending took too long").
+volatile uint32_t page_seen_ms = 0;
 volatile int live_chunk = 20;
 void set_chunk(uint16_t h) {
   NimBLEServer* srv = NimBLEDevice::getServer();
@@ -97,7 +102,7 @@ class ServerCB : public NimBLEServerCallbacks {
     connected = srv->getConnectedCount() > 0;
     Serial.printf("BLE: disconnect handle %u%s, %u links left\n", desc->conn_handle, desc->conn_handle == live_conn ? " (phone page)" : "", (unsigned)srv->getConnectedCount());
     // Only the phone page's link matters here: iOS's media-remote link can drop on its own.
-    if (desc->conn_handle == live_conn) { downloading = false; live_conn = 0xFFFF; live_chunk = 20; }
+    if (desc->conn_handle == live_conn) { downloading = false; live_conn = 0xFFFF; live_chunk = 20; page_seen_ms = 0; }
     relays_command("allstop");               // never leave a window moving without the phone
     NimBLEDevice::startAdvertising();
   }
@@ -112,6 +117,8 @@ class LiveCB : public NimBLECharacteristicCallbacks {
 class CmdCB : public NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic* c) override {
     std::string v = c->getValue();
+    page_seen_ms = millis();
+    if (v == "hi") return;                 // page keepalive: nothing else to do
     // Music buttons go straight out from here instead of waiting for the main loop.
     if (v.rfind("media ", 0) == 0) { media_press(String(v.c_str() + 6)); return; }
     CmdMsg m{};
@@ -475,6 +482,12 @@ void ble_loop() {
   if (downloading) pump_download();
   // Every 50 ms: G (20/s, has RPM + MPH), and every other time also frame A (5/s) or one of B-F (each once a second).
   static uint8_t tick = 0; static int other = 1;
+  // No page reading: one G + one A frame a second, so the link stays clear for the page's connect steps.
+  bool page_on = page_seen_ms && (int32_t)(millis() - page_seen_ms) < 6000;
+  if (!page_on) {
+    if (millis() - last_live >= 1000) { last_live = millis(); send_g(); send_frame(0); }
+    return;
+  }
   if (millis() - last_live >= 50) {
     last_live = millis(); tick++;
     send_g();
