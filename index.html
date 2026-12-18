@@ -433,7 +433,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
     <div class="sub" style="margin-top:8px">Match oil to your gauge: engine running, type what the gauge reads in the box below, then tap Match. Do it once at idle and once revved for the best match. The box assumes a 0-150 psi sender until you do.</div>
     <div class="irow"><input id="oilIn" type="number" inputmode="decimal" placeholder="Gauge psi now"><button class="toggle" onclick="oilCal()">Match oil to gauge</button></div>
     <div class="irow"><button class="toggle" onclick="cmd('oil cal reset')">Reset oil scale</button></div></div>
-  <div class="card"><div class="lbl">Bluetooth log</div>
+  <div class="card"><div class="lbl">Bluetooth log <span style="opacity:.6;font-weight:400">· app v<span id="appV"></span></span></div>
     <p class="sub" style="margin:4px 0 8px">Every connect try, why it failed, and every drop. Screenshot it after a rough connect.</p>
     <pre id="connLogTxt" style="max-height:220px;overflow:auto;font-size:12px;white-space:pre-wrap;margin:0"></pre>
     <div class="irow" style="margin-top:8px"><button class="toggle" onclick="navigator.clipboard&&navigator.clipboard.writeText(localStorage.getItem('connLog')||'').then(()=>toast('Copied'),()=>toast('Copy not allowed here: take a screenshot'))">Copy</button><button class="toggle" onclick="localStorage.removeItem('connLog');connLog('log cleared')">Clear</button></div></div>
@@ -500,6 +500,21 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 <div id="sl"><i id="slL"></i><i id="slR"></i></div><div id="slFlash"></div>
 
 <script>
+// Self-update: a plain refresh is enough. version.json is fetched fresh (never cached); if it names a
+// newer version than this copy, the page reloads itself at ?v=<new>, which the phone has never cached.
+const APP_V=35;
+(function(){
+  try{
+    const q=new URLSearchParams(location.search), seen=+q.get('v')||0;
+    fetch('version.json?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
+      const n=j&&+j.v;
+      if(n>APP_V&&n!==seen&&sessionStorage.getItem('upd')!==String(n)){
+        sessionStorage.setItem('upd',String(n)); location.replace(location.pathname+'?v='+n);
+      }
+    }).catch(()=>{});
+  }catch(e){}
+})();
+addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('appV'); if(e) e.textContent=APP_V;});
 const SVC='c0b40000-6f3d-4b8e-9a51-1996c0b7a000', U=n=>`c0b4000${n}-6f3d-4b8e-9a51-1996c0b7a000`;
 const RPM_SHIFT=6500;                       // shift light fills toward this
 let dev, cCmd, writing=Promise.resolve(), file=null, lastLog=null, logOn=false, logSecs=0, runOpen=false;
