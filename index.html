@@ -426,8 +426,8 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
   <div class="card"><div class="lbl">PCM link and oil input</div>
     <p class="sub" style="margin:4px 0 8px">If the pill says PCM 0/s with the key on, turn on safe mode: the box restarts and talks to the PCM the slow, plain way. Its OBD messages show in the ⚠ list.</p>
     <div class="irow"><button class="toggle" id="osOn" onclick="cmd('obd safe on')">Safe mode on</button><button class="toggle" id="osOff" onclick="cmd('obd safe off')">Safe mode off</button></div>
-    <p class="sub" style="margin:8px 0 8px">PCM data mode. Normal asks the PCM for each value (steady, about 20-30 a second). Streaming asks the PCM to send data on its own (much faster, still being tested). The box restarts when you switch.</p>
-    <div class="irow"><button class="toggle" id="ofOff" onclick="cmd('obd fast off')">Normal</button><button class="toggle" id="ofOn" onclick="cmd('obd fast on')">Streaming (test)</button></div>
+    <p class="sub" style="margin:8px 0 8px">Box self-test. Results show in the ⚠ list, newest on top. Board test: box power off, unplug the OBD cable from the car, box power back on, key on. Car test: cable in, engine running.</p>
+    <div class="irow"><button class="toggle" onclick="cmd('test board')">Board test</button><button class="toggle" onclick="cmd('test car')">Car test</button><button class="toggle" onclick="cmd('test bench')">Bench test</button></div>
     <p class="sub" style="margin:8px 0 8px">Oil sender input: pick how it's wired on Board 2.</p>
     <div class="irow"><button class="toggle" id="od1" onclick="cmd('oil div 1')">Straight to the ADC</button><button class="toggle" id="od2" onclick="cmd('oil div 2')">100k / 100k divider</button></div>
     <div class="sub" style="margin-top:8px">Match oil to your gauge: engine running, type what the gauge reads in the box below, then tap Match. Do it once at idle and once revved for the best match. The box assumes a 0-150 psi sender until you do.</div>
@@ -502,7 +502,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 <script>
 // Self-update: a plain refresh is enough. version.json is fetched fresh (never cached); if it names a
 // newer version than this copy, the page reloads itself at ?v=<new>, which the phone has never cached.
-const APP_V=36;
+const APP_V=37;
 (function(){
   try{
     const q=new URLSearchParams(location.search), seen=+q.get('v')||0;
@@ -712,7 +712,7 @@ function onLive(txt){
   // doubled the volts (30 psi read as ~70). Undo that here until the box reports its own setting.
   if(d.f==='A'&&d.oil!=null&&d.od==null) d.oil=Math.max(0,d.oil/2-6.25);
   try{clFeed(d)}catch(e){}
-  if(d.f==='A'&&d.od!=null){ $('od1').classList.toggle('lit',d.od<1.5); $('od2').classList.toggle('lit',d.od>=1.5); $('osOn').classList.toggle('lit',d.os===1); $('osOff').classList.toggle('lit',d.os===0); if(d.of!=null){ $('ofOn').classList.toggle('lit',d.of===1); $('ofOff').classList.toggle('lit',d.of===0); } }
+  if(d.f==='A'&&d.od!=null){ $('od1').classList.toggle('lit',d.od<1.5); $('od2').classList.toggle('lit',d.od>=1.5); $('osOn').classList.toggle('lit',d.os===1); $('osOff').classList.toggle('lit',d.os===0);  }
   if(d.f==='A'){
     // The box has no clock: send the time once per connection (firmware that reports "oh" understands it),
     // so QuarterHorse logs get the same names as the laptop's.
