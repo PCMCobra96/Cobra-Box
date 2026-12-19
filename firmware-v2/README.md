@@ -32,3 +32,20 @@ raw command filter): all pass. Not yet run on the real box.
 
 Flash (laptop): download the repo zip, back up `C:\Claude\cobra-box\firmware\src` and `platformio.ini`, copy
 `firmware-v2/src` and `firmware-v2/platformio.ini` in, `python -m platformio run -t upload --upload-port COM6`.
+
+## OBD adapter on the USB jack (added Dec 19)
+
+Tests 1 and 2 on Dec 19 showed the car, the PCM, the box's requests, the OBD cable and the DB9 wiring are all fine,
+and the SparkFun OBD board's bus side is dead. The owner's OBDLink EX (STN2232 behind an FTDI FT-X, USB 0403:6015)
+read the PCM perfectly in Test 1, so it replaces the board: it sits in the car's OBD port and its USB goes into the
+box's USB-A jack.
+
+- usbhost.cpp: an FTDI device with PID 6015 (or "OBD" in its name) is treated as an OBD adapter, not a QuarterHorse.
+  For it the box is only a USB serial cable (8N1, 1 ms latency, DTR/RTS on, baud chosen by obd.cpp). Nothing
+  QuarterHorse-related is sent to it. The FTDI baud divisor now follows libftdi (v1 treated the FT-X as an H chip).
+- obd.cpp: same commands and polling on both links. A USB adapter is used whenever one is plugged in; unplug it and
+  the box goes back to the OBD board. Rate search on USB: 115200, 38400, 9600, 57600, 230400, 500000, 19200.
+  "test board" on the USB adapter runs the car test instead (the adapter is powered by the car's OBD port).
+- Simulation scenarios 13-16 cover the USB link (power-up, a 38400 factory rate, plugging in and out mid-drive,
+  car off). The USB jack itself has never shown a device on the real box: the first boot after flashing prints
+  "USB: device 0403:6015 plugged in" if the jack's wiring is right.

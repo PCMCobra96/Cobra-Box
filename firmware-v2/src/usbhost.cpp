@@ -18,12 +18,18 @@
 // A log starts by itself when the QH answers and the engine turns (RPM > 300), and closes 20 s after the engine
 // stops or the QH is unplugged. "qh stop" from the phone turns auto logging off until "qh start".
 // RPM and speed for the phone come from the QH while it answers (50 per second instead of the OBD rate).
+//
+// OBD adapter on the jack (Dec 19): the OBDLink EX (FTDI FT-X, 0403:6015, an STN2232 inside) plugged into the car's
+// OBD port with its USB in this jack replaces the SparkFun OBD board. For it this file is only a USB serial cable:
+// bytes from obd.cpp go out unchanged, bytes from the adapter come back unchanged (FTDI status bytes removed), and
+// obd.cpp picks the baud rate. Nothing QuarterHorse-related is ever sent to it.
 #include "box.h"
 #include <SD.h>
 #include "usb/usb_host.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
+#include "freertos/stream_buffer.h"
 
 namespace {
 struct Blk { uint16_t s, e; };
@@ -47,7 +53,17 @@ QueueHandle_t q_samples;
 // ---- shared state (USB task writes, main loop reads) ----
 volatile bool usb_ok = false, qh_present = false, qh_answering = false;
 volatile uint32_t glitches = 0, qh_rate = 0;
-volatile uint16_t dev_vid = 0, dev_pid = 0;
+volatile uint16_t dev_vid = 0, dev_pid = 0; uint16_t dev_bcd = 0;
+// What is plugged in: nothing, a QuarterHorse (FT232R 0403:6001) or an OBD adapter (FT-X 0403:6015 / name has "OBD").
+enum Kind : uint8_t { KD_NONE, KD_QH, KD_OBD };
+volatile Kind kind = KD_NONE;
+// OBD adapter link: the USB task fills obd_rx and empties obd_tx; obd.cpp (main loop) does the opposite.
+StreamBufferHandle_t obd_rx = nullptr, obd_tx = nullptr;
+volatile bool obd_ready = false;
+volatile uint32_t obd_baud_req = 115200, obd_baud_cur = 0;   // main loop asks, USB task applies
+volatile uint32_t tx_queued = 0, tx_sent = 0;                  // bytes handed in by the main loop / sent by the USB task
+volatile uint32_t obd_usb_errors = 0;
+char obd_name[28] = "";
 char version[8] = "";
 esp_err_t install_err = ESP_FAIL; bool install_tried = false; esp_err_t client_err = ESP_FAIL;
 volatile uint32_t n_new = 0, n_gone = 0;    // device plugged in / removed events since power-up
@@ -84,9 +100,18 @@ void client_cb(const usb_host_client_event_msg_t* m, void*) {
 void in_cb(usb_transfer_t* t) {
   if (t->status == USB_TRANSFER_STATUS_COMPLETED) {
     // Every FTDI packet starts with 2 modem-status bytes.
-    for (int off = 0; off < t->actual_num_bytes; off += mps_in) {
-      int end = min(off + (int)mps_in, t->actual_num_bytes);
-      for (int i = off + 2; i < end; i++) { int nh = (rh + 1) % sizeof(ring); if (nh != rt) { ring[rh] = t->data_buffer[i]; rh = nh; } }
+    if (kind == KD_OBD) {
+      uint8_t b[512]; int k = 0;
+      for (int off = 0; off < t->actual_num_bytes; off += mps_in) {
+        int end = min(off + (int)mps_in, t->actual_num_bytes);
+        for (int i = off + 2; i < end && k < (int)sizeof(b); i++) b[k++] = t->data_buffer[i];
+      }
+      if (k && obd_rx) xStreamBufferSend(obd_rx, b, k, 0);
+    } else {
+      for (int off = 0; off < t->actual_num_bytes; off += mps_in) {
+        int end = min(off + (int)mps_in, t->actual_num_bytes);
+        for (int i = off + 2; i < end; i++) { int nh = (rh + 1) % sizeof(ring); if (nh != rt) { ring[rh] = t->data_buffer[i]; rh = nh; } }
+      }
     }
   }
   if (!gone && dev && t->status != USB_TRANSFER_STATUS_NO_DEVICE && t->status != USB_TRANSFER_STATUS_CANCELED) {
@@ -114,6 +139,28 @@ bool ftdi(uint8_t req, uint16_t val, uint16_t idx) {
   if (usb_host_transfer_submit_control(client, xctl) != ESP_OK) return false;
   return wait_flag(ctl_done, 500) && ctl_status == USB_TRANSFER_STATUS_COMPLETED;
 }
+
+// FTDI baud rate divisor, same math as libftdi. FT232R / FT-X (QuarterHorse, OBDLink EX): 3 MHz base in 1/8 steps.
+// FT2232H / FT4232H / FT232H (bcdDevice 0x0700 / 0x0800 / 0x0900): 12 MHz base, flagged by bit 17.
+// v1 called every chip with bcdDevice >= 0x0700 an H chip, which would have set the FT-X (0x1000) to a wrong rate.
+void ftdi_divisor(uint32_t baud, uint16_t bcd, uint16_t& value, uint16_t& index) {
+  static const uint8_t FRAC[8] = {0, 3, 2, 4, 1, 5, 6, 7};
+  bool h = bcd == 0x0700 || bcd == 0x0800 || bcd == 0x0900;
+  uint32_t clk = h ? 120000000u : 48000000u, div = h ? 10 : 16, enc;
+  if (baud >= clk / div) enc = 0;
+  else if (baud >= clk / (div + div / 2)) enc = 1;
+  else if (baud >= clk / (2 * div)) enc = 2;
+  else {
+    uint32_t d = clk / div * 16 / baud;
+    uint32_t best = (d & 1) ? d / 2 + 1 : d / 2;
+    if (best > 0x20000) best = 0x1FFFF;
+    enc = (best >> 3) | ((uint32_t)FRAC[best & 7] << 14);
+  }
+  if (h) enc |= 0x20000;
+  value = enc & 0xFFFF;
+  index = h ? (uint16_t)((enc >> 8) & 0xFF00) : (uint16_t)(enc >> 16);
+}
+bool ftdi_baud(uint32_t baud) { uint16_t v, i; ftdi_divisor(baud, dev_bcd, v, i); return ftdi(3, v, i); }
 
 bool usb_write(const uint8_t* b, int n) {
   memcpy(xout->data_buffer, b, n);
@@ -144,6 +191,7 @@ void close_dev() {
     usb_host_device_close(client, dev);
   }
   dev = nullptr; in_running = false; qh_present = qh_answering = false; n_data = 0; gone = false;
+  obd_ready = false; kind = KD_NONE; obd_baud_cur = 0;
 }
 
 bool open_dev(uint8_t addr) {
@@ -151,16 +199,18 @@ bool open_dev(uint8_t addr) {
   if (e != ESP_OK) { char m[96]; snprintf(m, sizeof m, "USB: a device was plugged in (address %u) but couldn't be opened: %s", addr, esp_err_to_name(e)); usb_say(m); dev = nullptr; return false; }
   const usb_device_desc_t* dd; usb_host_get_device_descriptor(dev, &dd);
   usb_device_info_t info = {}; usb_host_device_info(dev, &info);
-  dev_vid = dd->idVendor; dev_pid = dd->idProduct;
+  dev_vid = dd->idVendor; dev_pid = dd->idProduct; dev_bcd = dd->bcdDevice;
   Seen& sn = seen[seen_n % 4];
   sn.ms = millis(); sn.vid = dd->idVendor; sn.pid = dd->idProduct; sn.cls = dd->bDeviceClass; sn.bcd = dd->bcdDevice;
   sn.speed = info.speed; sn.addr = addr;
   str_desc(info.str_desc_product, sn.prod, sizeof(sn.prod));
   seen_n++;
+  bool is_obd = dd->idVendor == 0x0403 && (dd->idProduct == 0x6015 || strstr(sn.prod, "OBD"));
   {
     char m[120];
     snprintf(m, sizeof m, "USB: device %04X:%04X plugged in (%s, class %u, %s speed)%s", dd->idVendor, dd->idProduct, sn.prod[0] ? sn.prod : "no name",
-             dd->bDeviceClass, info.speed == USB_SPEED_FULL ? "full" : "low", dd->idVendor == 0x0403 ? ": FTDI chip = QuarterHorse cable" : ": not a QuarterHorse, but the USB jack works");
+             dd->bDeviceClass, info.speed == USB_SPEED_FULL ? "full" : "low",
+             is_obd ? ": OBD adapter, the box reads the PCM through it" : dd->idVendor == 0x0403 ? ": FTDI chip = QuarterHorse cable" : ": not a QuarterHorse, but the USB jack works");
     usb_say(m);
   }
   if (dd->idVendor != 0x0403) { usb_host_device_close(client, dev); dev = nullptr; return false; }
@@ -176,12 +226,26 @@ bool open_dev(uint8_t addr) {
     if (ep->bEndpointAddress & 0x80) { ep_in = ep->bEndpointAddress; mps_in = ep->wMaxPacketSize; } else ep_out = ep->bEndpointAddress;
   }
   if (!ep_in || !ep_out || usb_host_interface_claim(client, dev, intf, 0) != ESP_OK) {
-    usb_say("QH: couldn't claim the FTDI interface"); usb_host_device_close(client, dev); dev = nullptr; return false;
+    usb_say("USB: couldn't claim the FTDI interface"); usb_host_device_close(client, dev); dev = nullptr; return false;
   }
-  // 921600 8N1, no flow control, 1 ms latency. FT232R/FT-X: 3 MHz / 3.25 (value 0x8003). H chips: 120 MHz / 10 / 13.
-  bool h = dd->bcdDevice >= 0x0700;
-  bool ok = ftdi(0, 0, 0) && ftdi(3, h ? 13 : 0x8003, h ? 0x0200 : 0) && ftdi(4, 0x0008, 0) && ftdi(2, 0, 0) &&
-            ftdi(9, 1, 0) && ftdi(1, 0x0303, 0);
+  if (is_obd) {
+    // 8N1, no flow control, 1 ms latency, DTR + RTS on (what the laptop's serial port did in Test 1), baud from obd.cpp.
+    kind = KD_OBD;
+    strncpy(obd_name, sn.prod[0] ? sn.prod : "USB OBD adapter", sizeof(obd_name) - 1); obd_name[sizeof(obd_name) - 1] = 0;
+    uint32_t b = obd_baud_req;
+    bool ok = ftdi(0, 0, 0) && ftdi_baud(b) && ftdi(4, 0x0008, 0) && ftdi(2, 0, 0) && ftdi(9, 1, 0) && ftdi(1, 0x0303, 0);
+    if (!ok) { usb_say("USB: OBD adapter setup (baud, latency) failed"); close_dev(); return false; }
+    obd_baud_cur = b;
+    xStreamBufferReset(obd_rx); xStreamBufferReset(obd_tx); tx_sent = tx_queued;
+    xin->num_bytes = mps_in; xin->device_handle = dev; xin->bEndpointAddress = ep_in; xin->callback = in_cb;
+    in_running = usb_host_transfer_submit(xin) == ESP_OK;
+    obd_ready = in_running;
+    if (!in_running) usb_say("USB: OBD adapter: couldn't start reading from it");
+    return in_running;
+  }
+  kind = KD_QH;
+  // 921600 8N1, no flow control, 1 ms latency. FT232R: 3 MHz / 3.25 (value 0x8003).
+  bool ok = ftdi(0, 0, 0) && ftdi_baud(921600) && ftdi(4, 0x0008, 0) && ftdi(2, 0, 0) && ftdi(9, 1, 0) && ftdi(1, 0x0303, 0);
   if (!ok) { usb_say("QH: FTDI setup (921600 baud) failed"); close_dev(); return false; }
   xin->num_bytes = mps_in; xin->device_handle = dev; xin->bEndpointAddress = ep_in; xin->callback = in_cb;
   rh = rt = 0;
@@ -226,6 +290,21 @@ bool fetch(uint8_t* out) {
   return true;
 }
 
+// OBD adapter: apply a baud change, send what obd.cpp queued. Called from the USB task loop.
+void obd_service() {
+  if (obd_baud_req != obd_baud_cur) {
+    uint32_t b = obd_baud_req;
+    if (!ftdi_baud(b)) obd_usb_errors++;
+    obd_baud_cur = b;              // even on failure, so the main loop never waits forever
+  }
+  uint8_t b[64];
+  size_t n = xStreamBufferReceive(obd_tx, b, sizeof b, 0);
+  if (n) {
+    if (!usb_write(b, (int)n)) obd_usb_errors++;
+    tx_sent += n;
+  } else vTaskDelay(1);
+}
+
 void lib_task(void*) {
   for (;;) { uint32_t f; usb_host_lib_handle_events(portMAX_DELAY, &f); }
 }
@@ -243,9 +322,10 @@ void qh_task(void*) {
   Sample s;
   for (;;) {
     pump(dev ? 0 : 20);
-    if (gone) { usb_say(dev ? "USB: QuarterHorse unplugged" : "USB: device unplugged"); close_dev(); }
+    if (gone) { usb_say(!dev ? "USB: device unplugged" : kind == KD_OBD ? "USB: OBD adapter unplugged" : "USB: QuarterHorse unplugged"); close_dev(); }
     if (new_addr && !dev) { uint8_t a = new_addr; new_addr = 0; open_dev(a); fails = 0; }
-    if (!dev || !in_running) { qh_answering = false; vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+    if (!dev || !in_running) { qh_answering = false; obd_ready = false; vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+    if (kind == KD_OBD) { obd_service(); continue; }
     if (!n_data) {
       // Hello and fast list, retried every 2 s while it doesn't answer (QH not powered, PCM key off).
       if (hello() && (setup_list(FAST) || setup_list(FAST_V5))) {
@@ -322,6 +402,8 @@ void stop_log() {
 
 void qh_begin() {
   q_samples = xQueueCreate(64, sizeof(Sample));
+  obd_rx = xStreamBufferCreate(2048, 1);
+  obd_tx = xStreamBufferCreate(256, 1);
   usb_host_config_t hc = {};
   hc.skip_phy_setup = false; hc.intr_flags = ESP_INTR_FLAG_LEVEL1;
   install_err = usb_host_install(&hc); install_tried = true;
@@ -366,6 +448,7 @@ bool qh_logging() { return logging; }
 
 String qh_status() {
   if (!usb_ok) return "USB host off";
+  if (kind == KD_OBD) return "not plugged in (the OBD adapter is on the USB jack)";
   if (!qh_present) return seen_n ? (dev_vid == 0x0403 ? "unplugged" : "not plugged in (other USB device seen)") : "not plugged in (no USB device seen)";
   if (!qh_answering) return "plugged in, not answering";
   return String((int)qh_rate) + "/s" + (logging ? ", logging " + log_name.substring(6) : String(", not logging")) +
@@ -402,9 +485,32 @@ String usb_report() {
   for (int i = max(0, n - 4); i < n; i++) {
     const Seen& d = seen[i % 4]; char b[140];
     snprintf(b, sizeof b, "\n  %.1f s: %04X:%04X \"%s\" class %u bcdDevice %04X %s speed address %u%s", d.ms / 1000.0f, d.vid, d.pid, d.prod, d.cls, d.bcd,
-             d.speed == USB_SPEED_FULL ? "full" : "low", d.addr, d.vid == 0x0403 ? " (FTDI = QuarterHorse)" : "");
+             d.speed == USB_SPEED_FULL ? "full" : "low", d.addr,
+             d.vid != 0x0403 ? "" : (d.pid == 0x6015 || strstr(d.prod, "OBD")) ? " (FTDI = OBD adapter)" : " (FTDI = QuarterHorse)");
     s += b;
   }
   s += "\n  QuarterHorse: " + qh_status() + (version[0] ? String(", version ") + version : String(""));
+  s += "\n  OBD adapter: " + (obd_ready ? String(obd_name) + ", " + String((unsigned)obd_baud_cur) + " baud, " + String((unsigned)tx_sent) + " bytes sent" +
+                                             (obd_usb_errors ? ", " + String((unsigned)obd_usb_errors) + " USB errors" : String(""))
+                                           : String("not plugged in"));
   return s;
 }
+
+// ---- OBD adapter link for obd.cpp (main loop side) ----
+bool usb_obd_ready() { return obd_ready; }
+int usb_obd_read(uint8_t* b, int max) { return (obd_ready && obd_rx) ? (int)xStreamBufferReceive(obd_rx, b, max, 0) : 0; }
+int usb_obd_write(const uint8_t* b, int n) {
+  if (!obd_ready || !obd_tx) return 0;
+  size_t k = xStreamBufferSend(obd_tx, b, n, pdMS_TO_TICKS(50));
+  tx_queued += k;
+  return (int)k;
+}
+bool usb_obd_tx_idle() { return !obd_ready || tx_sent == tx_queued; }
+bool usb_obd_baud(uint32_t baud) {
+  if (!obd_ready) return false;
+  obd_baud_req = baud;
+  uint32_t t = millis();
+  while (obd_ready && obd_baud_cur != baud && millis() - t < 500) delay(1);
+  return obd_baud_cur == baud;
+}
+String usb_obd_name() { return String(obd_name); }

@@ -1,6 +1,10 @@
 // PCM link, firmware v2 (Dec 19 2026), written from scratch.
 //
-// SparkFun OBD-II UART board (STN1110, says "ELM327 v1.4b") on Serial1, SAE J1850 PWM (ATSP1).
+// Two ways to the PCM, same commands on both (SAE J1850 PWM, ATSP1):
+//  - USB: an OBD adapter on the box's USB-A jack (the OBDLink EX, STN2232, FTDI FT-X; usbhost.cpp is the cable).
+//    Used whenever one is plugged in. Added Dec 19 after Tests 1 and 2 showed the SparkFun board's bus side is dead
+//    while the OBDLink EX read the PCM perfectly.
+//  - UART: the SparkFun OBD-II UART board (STN1110, says "ELM327 v1.4b") on Serial1.
 // READ-ONLY: the box only ever sends mode 01 (live data), 03 (read codes), 04 (clear codes: phone, 2 taps,
 // engine off) and 23 (read PCM RAM). Nothing that writes to the PCM exists in this file.
 //
@@ -25,6 +29,38 @@ void ble_pump();   // ble.cpp: frames + downloads only (no commands), for use in
 
 namespace {
 HardwareSerial& U = Serial1;
+
+// ---------------------------------------------------------------- link to the adapter (USB jack or Serial1)
+bool on_usb = false;                 // talking to the USB adapter right now (else the OBD board on Serial1)
+uint8_t ub[256]; int ub_n = 0, ub_i = 0;   // bytes already taken from the USB link
+int t_avail() {
+  if (!on_usb) return U.available();
+  if (ub_i >= ub_n) { ub_n = usb_obd_read(ub, sizeof ub); ub_i = 0; }
+  return ub_n - ub_i;
+}
+int t_read() {
+  if (!on_usb) return U.read();
+  if (ub_i >= ub_n && t_avail() <= 0) return -1;
+  return ub[ub_i++];
+}
+void t_write(const uint8_t* b, int n) {
+  if (!on_usb) { U.write(b, n); return; }
+  int k = 0; uint32_t t = millis();
+  while (k < n && millis() - t < 200) { int w = usb_obd_write(b + k, n - k); k += w; if (!w && !usb_obd_ready()) break; }
+}
+void t_print(const char* s) { t_write((const uint8_t*)s, strlen(s)); }
+void t_print(char c) { t_write((const uint8_t*)&c, 1); }
+void t_flush() {
+  if (!on_usb) { U.flush(); return; }
+  uint32_t t = millis();
+  while (!usb_obd_tx_idle() && millis() - t < 200) delay(1);
+}
+void t_baud(uint32_t r) {
+  if (!on_usb) { U.updateBaudRate(r); return; }
+  usb_obd_baud(r);
+  ub_n = ub_i = 0;
+}
+const char* link_name() { return on_usb ? "USB adapter" : "OBD board"; }
 
 // ---------------------------------------------------------------- answers
 enum Res : uint8_t { RS_OK, RS_NODATA, RS_BUSERR, RS_FBERR, RS_DATAERR, RS_BUSY, RS_UNABLE, RS_QMARK, RS_RESTART, RS_STOPPED,
@@ -143,19 +179,19 @@ String hexdump(const char* b, int n, int max_n = 40) {
 
 void tx(const char* cmd, const char* wanted, uint16_t timeout) {
   int stray = 0;
-  while (U.available()) { U.read(); stray++; }
+  while (t_avail()) { t_read(); stray++; }
   if (stray && !draining) stray_bytes += stray;
   strncpy(cur, cmd, sizeof(cur) - 1); cur[sizeof(cur) - 1] = 0;
   strncpy(want, wanted, sizeof(want) - 1); want[sizeof(want) - 1] = 0;
   rx_n = 0; rx[0] = 0;
-  U.print(cmd); U.print('\r');
+  t_print(cmd); t_print('\r');
   t_sent = millis(); t_out = timeout; busy = true; draining = false;
 }
 
 // Collect bytes. Returns true when the exchange is over: '>' seen (result classified) or timed out.
 bool rx_poll(Res& res) {
-  while (U.available()) {
-    char c = (char)U.read();
+  while (t_avail()) {
+    char c = (char)t_read();
     if (draining) { if (c == '>') draining = false; continue; }
     if (!busy) { stray_bytes++; continue; }
     if (c == '>') {
@@ -170,7 +206,7 @@ bool rx_poll(Res& res) {
   }
   if (draining && (int32_t)(millis() - drain_until) > 0) {
     // Still no '>': interrupt it with a CR (only now: a CR to an idle adapter REPEATS the last command).
-    if (!drain_cr) { U.print('\r'); drain_cr = true; drain_until = millis() + 300; }
+    if (!drain_cr) { t_print('\r'); drain_cr = true; drain_until = millis() + 300; }
     else draining = false;
   }
   if (busy && millis() - t_sent > t_out) {
@@ -305,13 +341,13 @@ constexpr int N_SETUP = sizeof(SETUP_CMDS) / sizeof(SETUP_CMDS[0]);
 
 // Does the adapter answer ATI at this rate? A bare CR first stops anything it is still doing (monitoring).
 bool try_rate(uint32_t r, String* id) {
-  U.updateBaudRate(r); obd_wait(20);
+  t_baud(r); obd_wait(20);
   // A bare CR stops a monitor (ATMA) left running; an idle adapter answers it by repeating its last command,
   // so wait until the line has been quiet for 120 ms (at most ~1.2 s) before asking.
-  U.print('\r'); U.flush();
+  t_print('\r'); t_flush();
   uint32_t t0 = millis(), quiet = millis();
-  while (millis() - t0 < 1200 && millis() - quiet < 120) { if (U.available()) { U.read(); quiet = millis(); } else obd_wait(2); }
-  while (U.available()) U.read();
+  while (millis() - t0 < 1200 && millis() - quiet < 120) { if (t_avail()) { t_read(); quiet = millis(); } else obd_wait(2); }
+  while (t_avail()) t_read();
   for (int attempt = 0; attempt < 2; attempt++) {
     finding = true;
     String t; Res res = xfer("ATI", "ELM", 350, &t);
@@ -327,19 +363,20 @@ bool try_rate(uint32_t r, String* id) {
 // STBR: adapter says OK at the old rate, switches, sends its ID at the new rate and waits ~75 ms for a CR.
 // Without the CR it goes back to the old rate by itself, so a failed switch never strands it.
 bool switch_115200() {
-  while (U.available()) U.read();
-  U.print("STBR 115200\r");
+  while (t_avail()) t_read();
+  t_print("STBR 115200\r");
   String r; uint32_t t = millis();
-  while (millis() - t < 300 && r.indexOf("OK") < 0 && r.indexOf('?') < 0) { if (U.available()) r += (char)U.read(); }
+  while (millis() - t < 300 && r.indexOf("OK") < 0 && r.indexOf('?') < 0) { if (t_avail()) r += (char)t_read(); }
   if (r.indexOf("OK") < 0) { Serial.println("OBD: adapter refused STBR 115200, staying at " + String(baud)); return false; }
-  U.flush(); U.updateBaudRate(115200);
+  t_flush(); t_baud(115200);
   r = ""; t = millis();
-  while (millis() - t < 200) { if (U.available()) { char c = U.read(); r += c; if (c == '\r' && r.length() > 3) break; } }
-  U.print('\r');
+  if (on_usb) { obd_wait(15); while (t_avail()) t_read(); }   // the ID can arrive before the USB chip has switched: don't wait for it
+  else while (millis() - t < 200) { if (t_avail()) { char c = t_read(); r += c; if (c == '\r' && r.length() > 3) break; } }
+  t_print('\r');
   String r2; t = millis();
-  while (millis() - t < 300 && r2.indexOf('>') < 0) { if (U.available()) r2 += (char)U.read(); }
+  while (millis() - t < 300 && r2.indexOf('>') < 0) { if (t_avail()) r2 += (char)t_read(); }
   if (r2.indexOf('>') >= 0) { baud = 115200; return true; }
-  U.updateBaudRate(baud); obd_wait(150); U.print('\r'); obd_wait(50); while (U.available()) U.read();
+  t_baud(baud); obd_wait(150); t_print('\r'); obd_wait(50); while (t_avail()) t_read();
   Serial.println("OBD: 115200 handshake failed, staying at " + String(baud));
   return false;
 }
@@ -358,25 +395,43 @@ bool find_and_setup() {
   blocking = true;
   String id;
   bool ok = false;
-  // Rate order: the one in use, then the adapter's default 9600, then the rest.
-  const uint32_t RATES[] = {baud, 9600, 115200, 38400, 57600, 19200, 230400};
-  constexpr int NR = sizeof(RATES) / sizeof(RATES[0]);
+  // Rate order: the one in use, then the adapter's usual default, then the rest. The OBD board starts at 9600; the
+  // OBDLink EX (STN2232 behind an FTDI chip) is set at the factory, most likely 115200.
+  const uint32_t RATES_UART[] = {baud, 9600, 115200, 38400, 57600, 19200, 230400};
+  const uint32_t RATES_USB[] = {baud, 115200, 38400, 9600, 57600, 230400, 500000, 19200};
+  const uint32_t* RATES = on_usb ? RATES_USB : RATES_UART;
+  int NR = on_usb ? (int)(sizeof(RATES_USB) / sizeof(RATES_USB[0])) : (int)(sizeof(RATES_UART) / sizeof(RATES_UART[0]));
   uint32_t at = 0;
   for (int i = 0; i < NR && !ok; i++) {
     bool dup = false; for (int k = 0; k < i; k++) if (RATES[k] == RATES[i]) dup = true;
     if (dup) continue;
+    if (on_usb != usb_obd_ready()) break;   // the USB adapter was plugged in or out: start over
     if (try_rate(RATES[i], &id)) { at = RATES[i]; ok = true; }
   }
   if (!ok) {
     found = false; blocking = false;
-    U.updateBaudRate(9600); baud = 9600;
+    if (!on_usb) { t_baud(9600); baud = 9600; } else baud = 115200;
     return false;
   }
   baud = at;
-  // Reset to defaults. ATZ puts the STN back to its saved rate (9600 on this board).
-  if (baud != 9600) {
-    U.print("ATZ\r"); U.flush(); obd_wait(1300);
-    U.updateBaudRate(9600); baud = 9600; obd_wait(20);
+  if (on_usb) {
+    // Reset to defaults. ATZ may put the STN back to its saved rate, so look for it again, the found rate first.
+    t_print("ATZ\r"); t_flush(); obd_wait(1300);
+    while (t_avail()) t_read();
+    bool back = false;
+    for (int i = -1; i < NR && !back; i++) {
+      uint32_t r = i < 0 ? at : RATES[i];
+      if (i >= 0 && r == at) continue;
+      if (i < 0) {   // still at the same rate: the adapter is fresh and idle, ask ATI straight away
+        finding = true; String t; Res res = xfer("ATI", "ELM", 600, &t); finding = false;
+        if (res == RS_OK || t.indexOf("ELM") >= 0 || t.indexOf("STN") >= 0) { id = t; back = true; }
+      } else if (try_rate(r, &id)) { baud = r; back = true; }
+    }
+    if (!back) { found = false; blocking = false; baud = 115200; return false; }
+  } else if (baud != 9600) {
+    // Reset to defaults. ATZ puts the STN back to its saved rate (9600 on this board).
+    t_print("ATZ\r"); t_flush(); obd_wait(1300);
+    t_baud(9600); baud = 9600; obd_wait(20);
     if (!try_rate(9600, &id)) { found = false; blocking = false; return false; }
   } else {
     String t; xfer("ATZ", "ELM", 2500, &t);
@@ -394,11 +449,11 @@ bool find_and_setup() {
   stn_id = (rs == RS_OK) ? sti : String("");
   { int k = stn_id.indexOf("STN"); if (k > 0) stn_id = stn_id.substring(k); }
   stn_id.replace("|", " "); stn_id.trim();
-  if (!settings.obd_safe) switch_115200();
+  if (!settings.obd_safe && baud < 115200) switch_115200();
   found = true; blocking = false;
   need_resync = false;
-  olog("OBD: adapter found: " + adapter_id + (stn_id.length() ? " / " + stn_id : String("")) + ", " + String(baud) + " baud" +
-       (bad ? ", setup refused:" + fails : String(", setup OK")));
+  olog("OBD: adapter found on the " + String(link_name()) + (on_usb ? " (" + usb_obd_name() + ")" : String("")) + ": " + adapter_id +
+       (stn_id.length() ? " / " + stn_id : String("")) + ", " + String(baud) + " baud" + (bad ? ", setup refused:" + fails : String(", setup OK")));
   return true;
 }
 
@@ -511,28 +566,47 @@ void report_window() {
 }
 }  // namespace
 
+// USB OBD adapter plugged in or out: change links and find the adapter again.
+static void sync_link() {
+  bool want_usb = usb_obd_ready();
+  if (want_usb == on_usb) return;
+  on_usb = want_usb; ub_n = ub_i = 0;
+  busy = draining = false; jq_n = jq_i = 0; found = false; last_good_ms = 0; timeout_run = bus_fault_run = 0;
+  baud = on_usb ? 115200 : 9600;
+  if (!on_usb) U.updateBaudRate(9600);
+  if (ph != PH_OFF) ph = PH_FIND;
+  next_find_ms = millis() + 300; find_gap = 2000; find_fails = 0;
+  olog(on_usb ? "OBD: USB OBD adapter plugged in (" + usb_obd_name() + "): the box reads the PCM through it now"
+              : String("OBD: USB OBD adapter unplugged: back to the OBD board"));
+}
+
 // ================================================================ public
 void obd_begin() {
   ring = (Ex*)heap_caps_malloc(sizeof(Ex) * RING, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!ring) ring = (Ex*)malloc(sizeof(Ex) * RING);
   U.setRxBufferSize(2048);
   U.begin(9600, SERIAL_8N1, PIN_OBD_RX, PIN_OBD_TX);
-  baud = 9600; ph = PH_FIND; next_find_ms = millis() + 300; win_ms = millis();
+  // Wait 1.5 s before the first search so a USB adapter on the jack has time to show up (it is used first).
+  baud = 9600; ph = PH_FIND; next_find_ms = millis() + 1500; win_ms = millis();
 }
 
 void obd_loop() {
   uint32_t now = millis();
+  if (!blocking) sync_link();
   if (now - count_ms >= 1000) { live.obd_hz = good_count; good_count = 0; count_ms = now; }
   if (blocking) return;
   if (ph == PH_OFF) return;
   if (ph == PH_FIND) {
     if ((int32_t)(now - next_find_ms) < 0) return;
     if (find_and_setup()) { ph = PH_RUN; find_fails = 0; find_gap = 2000; jq_n = jq_i = 0; last_probe_ms = millis(); }
+    else if (on_usb != usb_obd_ready()) next_find_ms = millis();   // a USB adapter came or went mid-search: switch now
     else {
       find_fails++;
       if (find_fails == 1 || find_fails % 10 == 0)
-        olog("OBD: adapter not answering at any baud rate (try " + String(find_fails) + "). The OBD board needs the car's 12 V; "
-             "check TX/RX wires (GPIO17 -> board RX, GPIO18 <- board TX) and ground");
+        olog(on_usb ? "OBD: the USB OBD adapter isn't answering (try " + String(find_fails) + "). It runs on the car's power: "
+                      "it must be in the car's OBD port with the key on"
+                    : "OBD: adapter not answering at any baud rate (try " + String(find_fails) + "). The OBD board needs the car's 12 V; "
+                      "check TX/RX wires (GPIO17 -> board RX, GPIO18 <- board TX) and ground");
       find_gap = min<uint32_t>(find_gap * 2, 30000);
       next_find_ms = millis() + find_gap;
     }
@@ -583,6 +657,7 @@ String obd_status() {
   if (ph == PH_OFF) s += "(polling off) ";
   if (!found) s += "NOT FOUND";
   else s += adapter_id + " @" + String(baud);
+  s += on_usb ? " (USB: " + usb_obd_name() + ")" : String(" (OBD board)");
   s += " | PCM " + (pcm_talking() ? String(live.obd_hz) + "/s" : String("not answering"));
   s += " | last 10 s:";
   bool any = false;
@@ -657,10 +732,16 @@ Res step(const char* label, const char* cmd, const char* wanted, uint16_t timeou
 
 bool obd_test(const String& which) {
   if (blocking) { test_say("FAIL obd test: another test is running"); return false; }
+  sync_link();
   Phase before = ph;
   ph = PH_OFF;                       // no polling in between
   t_pass = t_fail = 0;
   bool board = which == "board";
+  if (board && usb_obd_ready()) {
+    test_say("info: the OBD adapter on the USB jack runs on the car's power, so the board test (cable out of the car) doesn't apply to it. "
+             "Running the car test instead.");
+    board = false;
+  }
   test_say(board ? "=== OBD BOARD TEST (OBD cable OUT of the car, box powered from the car) ==="
                  : "=== OBD CAR TEST (OBD cable IN the car, key on, engine running is best) ===");
   // 1. Find the adapter (fresh: ATZ + setup at 9600, no 115200 switch so every byte is plain to see).
@@ -669,17 +750,19 @@ bool obd_test(const String& which) {
   settings.obd_safe = was_safe;
   if (!ok) {
     t_fail++;
-    test_say("FAIL adapter: no answer to ATI at any baud rate. The OBD board needs 12 V from the car (row 28 -> board VBAT) "
-             "and the serial wires: GPIO17 -> board RX, GPIO18 <- board TX, ground. Nothing else can be tested.");
+    test_say(on_usb ? "FAIL adapter: the OBD adapter on the USB jack doesn't answer ATI at any baud rate. It runs on the car's power: "
+                      "it must be in the car's OBD port with the key on. Nothing else can be tested."
+                    : "FAIL adapter: no answer to ATI at any baud rate. The OBD board needs 12 V from the car (row 28 -> board VBAT) "
+                      "and the serial wires: GPIO17 -> board RX, GPIO18 <- board TX, ground. Nothing else can be tested.");
     test_say("RESULT: 0 passed, 1 failed");
     ph = PH_FIND; next_find_ms = millis() + 2000;
     return false;
   }
   blocking = true;
   t_pass++;
-  test_say("PASS adapter: " + adapter_id + (stn_id.length() ? " / " + stn_id : String("")) + " at " + String(baud) + " baud, setup commands answered OK");
+  test_say("PASS adapter (" + String(link_name()) + "): " + adapter_id + (stn_id.length() ? " / " + stn_id : String("")) + " at " + String(baud) + " baud, setup commands answered OK");
   step("adapter hardware id", "STDI", "", 600, false, nullptr);
-  step("adapter pin 9 volts (pin 9 is cut on this cable, ~0.5 V is normal)", "ATRV", "", 600, false, nullptr);
+  step(on_usb ? "car battery at the OBD port (12-14.5 V)" : "adapter pin 9 volts (pin 9 is cut on this cable, ~0.5 V is normal)", "ATRV", "", 600, false, nullptr);
   step("protocol J1850 PWM", "ATSP1", "OK", 1000, true, "OK");
   if (board) {
     // Nothing on the bus: a healthy board sends the request, hears its own frame on its bus pins and waits for

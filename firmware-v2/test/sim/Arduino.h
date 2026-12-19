@@ -83,6 +83,7 @@ extern ConsoleSerial Serial;
 class HardwareSerial : public Print {
  public:
   size_t write(uint8_t c) override;
+  size_t write(const uint8_t* b, size_t n) { for (size_t i = 0; i < n; i++) write(b[i]); return n; }
   void begin(uint32_t b, int, int, int);
   void updateBaudRate(uint32_t b);
   void setRxBufferSize(int) {}

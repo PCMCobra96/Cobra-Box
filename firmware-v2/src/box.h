@@ -192,6 +192,14 @@ void clock_set(uint32_t unix_s, int tz_min); bool clock_ok(); time_t clock_now()
 // USB host + QuarterHorse (usbhost.cpp)
 void qh_begin();    void qh_loop();   String qh_status(); bool qh_logging(); String qh_cmd(const String& c); String qh_mark();
 String usb_report();                     // everything the USB host has seen since power-up
+// USB OBD adapter (the OBDLink EX, FTDI FT-X 0403:6015) on the USB-A jack. When one is plugged in, obd.cpp talks
+// to the PCM through it instead of the OBD board on Serial1.
+bool usb_obd_ready();                         // plugged in and set up
+int  usb_obd_read(uint8_t* b, int max);       // bytes from the adapter, never waits
+int  usb_obd_write(const uint8_t* b, int n);  // queue bytes for the adapter, returns how many were taken
+bool usb_obd_tx_idle();                       // everything queued has gone out
+bool usb_obd_baud(uint32_t baud);             // set the adapter link's baud rate, waits until done (at most ~0.5 s)
+String usb_obd_name();                        // product name the adapter reports
 // Sensors
 void analog_begin(); void analog_loop(); bool analog_ok(); bool analog2_ok();
 float analog_raw(int board, int ch);     // last raw ADC pin volts (before dividers), NAN if not read

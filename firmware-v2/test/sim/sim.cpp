@@ -33,7 +33,8 @@ void wb_from_pcm(float v, int) { live.afr = (settings.wb_slope * v + settings.wb
 struct Byte { uint64_t t; uint32_t baud; char c; };
 struct Adapter {
   bool powered = true;
-  uint32_t baud = 9600;
+  uint32_t baud = 9600, def_baud = 9600;   // def_baud: the rate it comes back to after ATZ / power-up
+  bool obdlink = false;                    // answers like the OBDLink EX (STN2232, real battery volts)
   bool echo = true, spaces = true, headers = false;
   std::string hdr = "616AF1", line, last;
   int proto = 0;
@@ -58,7 +59,7 @@ std::string sp(const std::string& hex) {    // "410C0BB8" -> "41 0C 0B B8" when 
   if (!A.spaces) return hex;
   std::string r; for (size_t i = 0; i < hex.size(); i += 2) { if (i) r += ' '; r += hex.substr(i, 2); } return r;
 }
-void reset_defaults() { A.echo = true; A.spaces = true; A.headers = false; A.hdr = "616AF1"; A.proto = 0; A.baud = 9600; }
+void reset_defaults() { A.echo = true; A.spaces = true; A.headers = false; A.hdr = "616AF1"; A.proto = 0; A.baud = A.def_baud; }
 
 std::string pcm_answer(const std::string& req, uint32_t& ms) {
   // req = hex without spaces, possibly with a trailing response-count digit
@@ -96,15 +97,15 @@ void process(std::string cmd) {
   if (A.echo) out(cmd + "\r", 0);
   auto ok = [&]() { out("OK\r\r>", 2); };
   if (cmd == "ATZ" || cmd == "ATWS") {
-    reset_defaults();   // back to 9600, echo on
-    out("\r\rELM327 v1.4b\r\r>", 900, 9600);
+    reset_defaults();   // back to its default rate, echo on
+    out("\r\rELM327 v1.4b\r\r>", 900, A.def_baud);
     A.last.clear();
     return;
   }
   if (cmd == "ATI") { out("ELM327 v1.4b\r\r>", 2); return; }
-  if (cmd == "STI") { out("STN1110 v4.0.1\r\r>", 2); return; }
-  if (cmd == "STDI") { out("OBD-II to UART Interpreter\r\r>", 2); return; }
-  if (cmd == "ATRV") { out("0.5V\r\r>", 2); return; }
+  if (cmd == "STI") { out(A.obdlink ? "STN2232 v5.12.4\r\r>" : "STN1110 v4.0.1\r\r>", 2); return; }
+  if (cmd == "STDI") { out(A.obdlink ? "OBDLink EX r2.7.1\r\r>" : "OBD-II to UART Interpreter\r\r>", 2); return; }
+  if (cmd == "ATRV") { out(A.obdlink ? "14.0V\r\r>" : "0.5V\r\r>", 2); return; }
   if (cmd == "ATE0") { A.echo = false; ok(); return; }
   if (cmd == "ATE1") { A.echo = true; ok(); return; }
   if (cmd == "ATS0") { A.spaces = false; ok(); return; }
@@ -126,7 +127,7 @@ void process(std::string cmd) {
   if (cmd.rfind("AT", 0) == 0 || cmd.rfind("ST", 0) == 0) { out("?\r\r>", 2); return; }
   // OBD request
   if (A.restart_after >= 0 && A.restart_after-- == 0) {   // power dip: the adapter restarts, banner at 9600
-    reset_defaults(); A.out_t = 0; out("\r\rLV RESET\r\rELM327 v1.4b\r\r>", 50, 9600); A.last.clear(); return;
+    reset_defaults(); A.out_t = 0; out("\r\rLV RESET\r\rELM327 v1.4b\r\r>", 50, A.def_baud); A.last.clear(); return;
   }
   uint32_t ms; std::string a = pcm_answer(cmd, ms);
   if (A.slow_next > 0) { A.slow_next--; ms = 1200; }
@@ -144,8 +145,35 @@ void adapter_rx(char c) {
   A.line += (char)toupper((unsigned char)c);
 }
 
+// The USB jack: when sim_usb is on, the adapter model sits behind the box's USB host (OBDLink EX) and Serial1 has
+// nothing on it (the SparkFun board is out of the picture).
+bool sim_usb = false; uint32_t usb_baud = 115200; int usb_baud_changes = 0;
+bool usb_obd_ready() { return sim_usb; }
+int usb_obd_read(uint8_t* b, int max) {
+  if (!sim_usb) return 0;
+  if (A.stbr && now_us > A.stbr_deadline) { A.stbr = false; A.baud = A.stbr_old; }
+  int n = 0;
+  while (n < max && !A.out.empty() && A.out.front().t <= now_us) {
+    Byte x = A.out.front(); A.out.pop_front();
+    b[n++] = x.baud == usb_baud ? (uint8_t)x.c : (uint8_t)(0xF0 | (x.c & 0x0F));
+  }
+  return n;
+}
+int usb_obd_write(const uint8_t* b, int n) {
+  if (!sim_usb) return 0;
+  for (int i = 0; i < n; i++) {
+    if (A.stbr && now_us > A.stbr_deadline) { A.stbr = false; A.baud = A.stbr_old; }
+    if (A.powered && usb_baud == A.baud) adapter_rx((char)b[i]);
+  }
+  return n;
+}
+bool usb_obd_tx_idle() { return true; }
+bool usb_obd_baud(uint32_t b) { usb_baud = b; usb_baud_changes++; advance(3); return true; }   // a control transfer takes a few ms
+String usb_obd_name() { return String("OBDLink EX"); }
+
 HardwareSerial Serial1;
 size_t HardwareSerial::write(uint8_t c) {
+  if (sim_usb) return 1;
   if (A.stbr && now_us > A.stbr_deadline) { A.stbr = false; A.baud = A.stbr_old; }
   if (A.powered && box_baud == A.baud) adapter_rx((char)c);
   else if (A.powered && c == '\r' && false) {}
@@ -154,10 +182,12 @@ size_t HardwareSerial::write(uint8_t c) {
 void HardwareSerial::begin(uint32_t b, int, int, int) { box_baud = b; }
 void HardwareSerial::updateBaudRate(uint32_t b) { box_baud = b; }
 int HardwareSerial::available() {
+  if (sim_usb) return 0;
   if (A.stbr && now_us > A.stbr_deadline) { A.stbr = false; A.baud = A.stbr_old; }
   int n = 0; for (auto& b : A.out) { if (b.t <= now_us) n++; else break; } return n;
 }
 int HardwareSerial::read() {
+  if (sim_usb) return -1;
   if (A.out.empty() || A.out.front().t > now_us) return -1;
   Byte b = A.out.front(); A.out.pop_front();
   if (b.baud != box_baud) return 0xF0 | (b.c & 0x0F);   // wrong rate: garbage
@@ -171,7 +201,7 @@ void run_for(uint32_t ms) { uint64_t end = now_us + (uint64_t)ms * 1000; while (
 int count_heard(const std::string& c) { int n = 0; for (auto& h : A.heard) if (h == c) n++; return n; }
 int count_console(const char* s) { int n = 0; for (auto& l : console_log) if (l.find(s) != std::string::npos) n++; return n; }
 bool phone_has(const char* s) { for (auto& p : phone) if (p.find(s) != std::string::npos) return true; return false; }
-void fresh() { A = Adapter(); box_baud = 9600; phone.clear(); console_log.clear(); live = Live(); }
+void fresh() { A = Adapter(); box_baud = 9600; sim_usb = false; usb_baud = 115200; usb_baud_changes = 0; phone.clear(); console_log.clear(); live = Live(); }
 
 int main(int argc, char** argv) {
   quiet = argc < 2;
@@ -292,6 +322,53 @@ int main(int argc, char** argv) {
   printf("    raw 010C1 -> %s\n", rr.c_str());
   run_for(3000);
   check(live.obd_hz > 10, "polling resumes after raw");
+
+  printf("13. OBDLink EX on the USB jack (STN2232, factory rate 115200), power-up, engine running, 10 s\n");
+  fresh(); sim_usb = true; A.obdlink = true; A.def_baud = A.baud = 115200; obd_begin(); run_for(10000);
+  {
+    std::string seq; for (size_t i = 0; i < std::min<size_t>(12, A.heard.size()); i++) seq += A.heard[i] + " ";
+    printf("  adapter heard first: %s\n", seq.c_str());
+    check(A.heard.size() > 10 && A.heard[0] == "ATI" && A.heard[1] == "ATZ", "found at 115200 on the first try, then ATZ");
+    check(count_heard("STBR115200") == 0, "no baud switch needed (already 115200)");
+    check(usb_baud == 115200 && A.baud == 115200, "USB link and adapter both at 115200");
+    check(fabsf(live.rpm - 750) < 0.1f && fabsf(live.mph - 49.7f) < 0.1f, "RPM and speed decoded through USB");
+    check(fabsf(live.wb_pcm_v - 0x8000 / 12800.0f) < 0.001f, "wideband (mode 23 with the PCM header) through USB");
+    check(live.obd_hz > 10, "PCM readings per second > 10");
+    check(phone_has("plugged in (OBDLink EX)") && phone_has("USB adapter"), "phone told the box reads the PCM through the USB adapter");
+    printf("  readings/s %u\n", (unsigned)live.obd_hz);
+    for (auto& p : phone) printf("    phone: %s\n", p.c_str());
+    bool readonly = true; for (auto& h : A.heard) { if (h.rfind("AT", 0) == 0 || h.rfind("ST", 0) == 0) continue; std::string m = h.substr(0, 2); if (m != "01" && m != "23") readonly = false; }
+    check(readonly, "only mode 01 and 23 requests were sent (read-only)");
+    console_log.clear();
+    bool ok2 = obd_test("car");
+    check(ok2 && count_console("PASS adapter (USB adapter)") == 1 && count_console("14.0V") >= 1, "car test passes through USB, battery volts shown");
+    console_log.clear();
+    ok2 = obd_test("board");
+    check(count_console("doesn't apply") == 1, "board test on the USB adapter explains and runs the car test");
+    run_for(5000);
+    check(live.obd_hz > 10, "polling again after the tests");
+  }
+
+  printf("14. OBDLink EX set to 38400 at the factory\n");
+  fresh(); sim_usb = true; A.obdlink = true; A.def_baud = A.baud = 38400; obd_begin(); run_for(12000);
+  check(count_heard("STBR115200") == 1 && usb_baud == 115200 && A.baud == 115200, "found at 38400, then switched to 115200");
+  check(live.obd_hz > 10, "PCM readings per second > 10");
+
+  printf("15. Running on the OBD board, then the USB adapter is plugged in, then unplugged again\n");
+  fresh(); obd_begin(); run_for(6000);
+  check(live.obd_hz > 10 && !sim_usb, "reading through the OBD board first");
+  sim_usb = true; usb_baud = 9600; run_for(12000);
+  check(live.obd_hz > 10, "switched to the USB link and reading");
+  check(phone_has("plugged in (OBDLink EX)"), "phone told about the switch");
+  sim_usb = false; run_for(15000);
+  check(live.obd_hz > 10 && box_baud == 115200, "back on the OBD board and reading");
+  check(phone_has("unplugged: back to the OBD board"), "phone told about the switch back");
+
+  printf("16. USB adapter plugged in but the car is off (adapter unpowered)\n");
+  fresh(); sim_usb = true; A.obdlink = true; A.def_baud = A.baud = 115200; A.powered = false; obd_begin(); run_for(30000);
+  check(phone_has("isn't answering") && phone.size() <= 3, "one clear line about the adapter needing the car's power");
+  A.powered = true; run_for(40000);
+  check(live.obd_hz > 10, "found once the key is on");
 
   printf("\n%s: %d check(s) failed\n", fails ? "SOME FAILED" : "ALL PASSED", fails);
   return fails ? 1 : 0;
