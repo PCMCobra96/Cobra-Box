@@ -72,6 +72,13 @@ in host mode only. v2.2 adds, on the serial port (and from the phone):
   enabled, detected speed and the D+/D- line levels). Printed by itself at start-up and on the first failed read
   (and once more 10 s later).
 - `usb opt N`: test options, saved, then the box restarts. Add up: 1 start the USB host before Bluetooth,
-  2 no Bluetooth (test only), 4 PHY sends on the other clock edge, 8 swap D+/D- inside the ESP32, 16 clear the
+  4 PHY sends on the other clock edge, 8 swap D+/D- inside the ESP32, 16 clear the
   RTC-level USB pad overrides, 32 switch off the USB-Serial-JTAG pull-up and pad first. `usb opt 0` = normal.
   The box behaves exactly like v2.1 with options 0.
+
+Dec 19 results (thumb drive in the jack, laptop on the box): no option helped; HPRT read the drive as LOW speed
+(D+ 0, D- 1). Cause found on the laptop: this ESP32 board has an onboard WCH CH334 USB hub (1A86:8091) behind its
+single USB-C, and GPIO19/20 are wired to one of its downstream ports, so the jack is in parallel with the hub port
+(Windows logged "Device Descriptor Request Failed" under that hub). The first v2.2 build's "no Bluetooth" option
+(2) crash-looped in NimBLE at boot; it is removed in v2.2b, and the options now live under NVS key "opt2" so the
+value 3 that build saved is ignored.

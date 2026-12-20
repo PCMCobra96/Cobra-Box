@@ -47,7 +47,7 @@ bool v2_commands(const String& cmd, bool from_phone) {
       "  obd off | obd on  stop / restart OBD polling   obd scan: find the adapter again\n"
       "  usb               every USB device seen since power-up, QuarterHorse state\n"
       "  usb regs          the ESP32's USB pin / PHY / host-port registers\n"
-      "  usb opt [N]       USB jack test options, saved, box restarts (1 host before BLE, 2 no BLE, 4 tx edge,\n"
+      "  usb opt [N]       USB jack test options, saved, box restarts (1 host before BLE, 4 tx edge,\n"
       "                    8 swap D+/D-, 16 clear RTC pad overrides, 32 serial/JTAG pad off; add up; 0 = normal)\n"
       "  qh start|stop|status, dtc, mark, list, fills, g zero, run arm, log start|stop ... (same as the phone)");
     return true;

@@ -47,16 +47,17 @@
 // "usb regs" prints the ESP32's USB pin, PHY and host-port registers (also printed by itself at start-up and on
 // the first failed read), and "usb opt N" saves test options and restarts the box, so the laptop can try fixes
 // without a new flash. N adds up:
-//   1 start the USB host before Bluetooth        2 no Bluetooth at all (test only: the phone can't connect)
+//   1 start the USB host before Bluetooth        2 (removed: "no Bluetooth" crash-looped in NimBLE, Dec 19)
 //   4 PHY sends on the other clock edge           8 swap D+ and D- inside the ESP32
 //  16 clear the RTC-level USB pad overrides      32 switch off the USB-Serial-JTAG pull-up and pad first
 // "usb opt 0" goes back to normal.
 static uint32_t usb_opt_v = 0xFFFFFFFF;
 uint32_t usb_diag_opt() {
-  if (usb_opt_v == 0xFFFFFFFF) { Preferences p; p.begin("usbdiag", true); usb_opt_v = p.getUInt("opt", 0); p.end(); }
+  // Key "opt2": v2.2's first build saved 3 under "opt" on the box, and that value crash-looped it; it is ignored.
+  if (usb_opt_v == 0xFFFFFFFF) { Preferences p; p.begin("usbdiag", true); usb_opt_v = p.getUInt("opt2", 0) & ~2u; p.end(); }
   return usb_opt_v;
 }
-void usb_diag_set(uint32_t v) { Preferences p; p.begin("usbdiag", false); p.putUInt("opt", v); p.end(); usb_opt_v = v; }
+void usb_diag_set(uint32_t v) { v &= ~2u; Preferences p; p.begin("usbdiag", false); p.remove("opt"); p.putUInt("opt2", v); p.end(); usb_opt_v = v; }
 static bool host_clock_on = false;     // the host controller's registers read only after usb_host_install
 static int bit_(uint32_t v, int b) { return (v >> b) & 1; }
 String usb_regs() {
