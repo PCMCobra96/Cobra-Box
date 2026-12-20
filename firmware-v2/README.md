@@ -59,3 +59,19 @@ box's USB-A jack.
 - USB jack read failures (the USB library's own "Bad transfer status", "Root port reset failed", "Stage
   failed" log lines) are counted and reported to the phone: "USB: something is plugged into the jack, but the
   box can't read it (N failed reads) ...", first time and then at most every 30 s.
+
+## v2.2 (Dec 19, night): USB jack diagnostics
+
+Every device on the jack (OBDLink, a thumb drive) attaches, then every first read fails ("HUB: Bad transfer
+status 1: CHECK_SHORT_DEV_DESC" = no answer or CRC errors). The same wires work with the ESP32 as a USB device
+(the laptop saw the ESP32's own USB through the jack) and the jack has 5.12 V from the regulator, so the fault is
+in host mode only. v2.2 adds, on the serial port (and from the phone):
+
+- `usb regs`: the ESP32's USB pin, PHY and host-port registers (RTC USB pad overrides, USB_WRAP PHY setup,
+  USB-Serial-JTAG pad setup, IO_MUX for GPIO19/20, the host controller's mode inputs, and HPRT: connected,
+  enabled, detected speed and the D+/D- line levels). Printed by itself at start-up and on the first failed read
+  (and once more 10 s later).
+- `usb opt N`: test options, saved, then the box restarts. Add up: 1 start the USB host before Bluetooth,
+  2 no Bluetooth (test only), 4 PHY sends on the other clock edge, 8 swap D+/D- inside the ESP32, 16 clear the
+  RTC-level USB pad overrides, 32 switch off the USB-Serial-JTAG pull-up and pad first. `usb opt 0` = normal.
+  The box behaves exactly like v2.1 with options 0.

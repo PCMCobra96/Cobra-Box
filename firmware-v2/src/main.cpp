@@ -10,7 +10,7 @@
 #include <esp_chip_info.h>
 #include <esp_heap_caps.h>
 
-static const char* FW_VERSION = "v2.1 (Dec 19 2026)";
+static const char* FW_VERSION = "v2.2 (Dec 19 2026)";
 
 // ---- clock: the phone sends "time <unix> <minutes east of UTC>" when it connects (the box has no clock) ----
 namespace { int64_t clock_base = 0; uint32_t clock_ms = 0; int clock_tz = 0; }
@@ -59,11 +59,14 @@ void setup() {
                 (unsigned)(ESP.getPsramSize() / 1024), (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getFlashChipSize() / (1024 * 1024)));
   Serial.println("Type \"help\" for commands and self-tests.");
   settings_load();
-  ble_begin();             // Bluetooth first: the phone can connect while the rest starts
+  uint32_t uo = usb_diag_opt();   // USB jack test options ("usb opt N"), 0 normally
+  if (uo & 1) qh_begin();         // test: USB host before Bluetooth
+  if (!(uo & 2)) ble_begin();     // Bluetooth first: the phone can connect while the rest starts
+  else Serial.println("BLE: OFF for a USB test (usb opt 0 turns it back on)");
   analog_begin();          // also starts I2C
   imu_begin();
   obd_begin();             // finds the adapter from the main loop (no wait here)
-  qh_begin();              // USB host
+  if (!(uo & 1)) qh_begin();      // USB host
   log_begin();
   calc_begin();
   perf_begin();

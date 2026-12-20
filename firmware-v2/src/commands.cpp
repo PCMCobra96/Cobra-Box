@@ -26,6 +26,14 @@ bool v2_commands(const String& cmd, bool from_phone) {
   if (cmd == "obd log" || cmd.startsWith("obd log ")) { int k = cmd.length() > 8 ? cmd.substring(8).toInt() : 40; obd_dump(k > 0 ? k : 40); if (from_phone) evt("msg:OBD log printed on the USB serial port"); return true; }
   if (cmd.startsWith("obd raw ")) { evt("msg:OBD " + cmd.substring(8) + " -> " + obd_raw(cmd.substring(8))); return true; }
   if (cmd == "usb") { String r = usb_report(); Serial.println(r); if (from_phone) evt_lines("obd:", r); return true; }
+  if (cmd == "usb regs") { String r = usb_regs(); Serial.println(r); if (from_phone) evt_lines("obd:", r); return true; }
+  if (cmd == "usb opt") { evt("msg:USB test options " + String((unsigned)usb_diag_opt()) + " (0 = normal)"); return true; }
+  if (cmd.startsWith("usb opt ")) {
+    long v = cmd.substring(8).toInt();
+    if (v < 0 || v > 63) { evt("msg:usb opt takes 0-63"); return true; }
+    usb_diag_set((uint32_t)v); evt("msg:USB test options " + String(v) + " saved, restarting the box");
+    Serial.flush(); delay(300); ESP.restart(); return true;
+  }
   if (cmd == "help") {
     Serial.println(
       "Commands (type them here, or \"cmd <text>\" like v1):\n"
@@ -38,6 +46,9 @@ bool v2_commands(const String& cmd, bool from_phone) {
       "  obd raw <cmd>     send one adapter command or PCM read (read-only filter), show the raw answer\n"
       "  obd off | obd on  stop / restart OBD polling   obd scan: find the adapter again\n"
       "  usb               every USB device seen since power-up, QuarterHorse state\n"
+      "  usb regs          the ESP32's USB pin / PHY / host-port registers\n"
+      "  usb opt [N]       USB jack test options, saved, box restarts (1 host before BLE, 2 no BLE, 4 tx edge,\n"
+      "                    8 swap D+/D-, 16 clear RTC pad overrides, 32 serial/JTAG pad off; add up; 0 = normal)\n"
       "  qh start|stop|status, dtc, mark, list, fills, g zero, run arm, log start|stop ... (same as the phone)");
     return true;
   }

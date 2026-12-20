@@ -31,6 +31,72 @@
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "freertos/stream_buffer.h"
+#include <Preferences.h>
+#include "soc/soc.h"
+#include "soc/rtc_cntl_reg.h"
+#include "soc/usb_wrap_reg.h"
+#include "soc/usb_serial_jtag_reg.h"
+#include "soc/io_mux_reg.h"
+#include "soc/gpio_reg.h"
+#include "soc/gpio_sig_map.h"
+
+// ---- USB jack diagnostics (v2.2, Dec 19 2026) ----
+// On v2.0/v2.1 every device on the jack (OBDLink, thumb drive) attaches, then every first read fails
+// ("HUB: Bad transfer status 1: CHECK_SHORT_DEV_DESC" = no answer / CRC errors), while the same wires work with
+// the ESP32 as a USB device (laptop test, 5:54 PM) and the jack has 5.12 V. So the fault is in host mode only.
+// "usb regs" prints the ESP32's USB pin, PHY and host-port registers (also printed by itself at start-up and on
+// the first failed read), and "usb opt N" saves test options and restarts the box, so the laptop can try fixes
+// without a new flash. N adds up:
+//   1 start the USB host before Bluetooth        2 no Bluetooth at all (test only: the phone can't connect)
+//   4 PHY sends on the other clock edge           8 swap D+ and D- inside the ESP32
+//  16 clear the RTC-level USB pad overrides      32 switch off the USB-Serial-JTAG pull-up and pad first
+// "usb opt 0" goes back to normal.
+static uint32_t usb_opt_v = 0xFFFFFFFF;
+uint32_t usb_diag_opt() {
+  if (usb_opt_v == 0xFFFFFFFF) { Preferences p; p.begin("usbdiag", true); usb_opt_v = p.getUInt("opt", 0); p.end(); }
+  return usb_opt_v;
+}
+void usb_diag_set(uint32_t v) { Preferences p; p.begin("usbdiag", false); p.putUInt("opt", v); p.end(); usb_opt_v = v; }
+static bool host_clock_on = false;     // the host controller's registers read only after usb_host_install
+static int bit_(uint32_t v, int b) { return (v >> b) & 1; }
+String usb_regs() {
+  char b[256]; String s;
+  uint32_t rtc = REG_READ(RTC_CNTL_USB_CONF_REG);
+  snprintf(b, sizeof b, "USB regs: options %u\n  RTC_USB_CONF %08X: pins to %s (sw_hw %d sw %d) | overrides: pull %d (D+ up %d dn %d, D- up %d dn %d) pad_en %d/%d tx_en %d/%d txp %d txm %d vref %d",
+           (unsigned)usb_diag_opt(), (unsigned)rtc, bit_(rtc, 20) ? (bit_(rtc, 19) ? "host controller" : "serial/JTAG") : "default (serial/JTAG)",
+           bit_(rtc, 20), bit_(rtc, 19), bit_(rtc, 5), bit_(rtc, 6), bit_(rtc, 7), bit_(rtc, 8), bit_(rtc, 9), bit_(rtc, 11), bit_(rtc, 12),
+           bit_(rtc, 16), bit_(rtc, 15), bit_(rtc, 14), bit_(rtc, 13), bit_(rtc, 4));
+  s += b;
+  uint32_t w = REG_READ(USB_WRAP_OTG_CONF_REG), t = REG_READ(USB_WRAP_TEST_CONF_REG);
+  snprintf(b, sizeof b, "\n  WRAP_OTG_CONF %08X: phy_sel %d pad_en %d pull_ovr %d (D+ up %d dn %d, D- up %d dn %d) swap %d/%d tx_edge %d dbnce_byp %d vref %d/%d/%d clk %d | TEST %02X",
+           (unsigned)w, bit_(w, 2), bit_(w, 18), bit_(w, 12), bit_(w, 13), bit_(w, 14), bit_(w, 15), bit_(w, 16), bit_(w, 5), bit_(w, 6), bit_(w, 21), bit_(w, 4),
+           bit_(w, 11), (int)((w >> 7) & 3), (int)((w >> 9) & 3), bit_(w, 31), (unsigned)(t & 0x7F));
+  s += b;
+  uint32_t j = REG_READ(USB_SERIAL_JTAG_CONF0_REG);
+  snprintf(b, sizeof b, "\n  USJ_CONF0 %08X: phy_sel %d pad_en %d pull_ovr %d D+ up %d swap %d/%d", (unsigned)j, bit_(j, 0), bit_(j, 14), bit_(j, 8), bit_(j, 9), bit_(j, 1), bit_(j, 2));
+  s += b;
+  uint32_t m19 = REG_READ(IO_MUX_GPIO19_REG), m20 = REG_READ(IO_MUX_GPIO20_REG);
+  snprintf(b, sizeof b, "\n  IO_MUX 19: %08X func %d drv %d ie %d pu %d pd %d | 20: %08X func %d drv %d ie %d pu %d pd %d",
+           (unsigned)m19, (int)((m19 >> 12) & 7), (int)((m19 >> 10) & 3), bit_(m19, 9), bit_(m19, 8), bit_(m19, 7),
+           (unsigned)m20, (int)((m20 >> 12) & 7), (int)((m20 >> 10) & 3), bit_(m20, 9), bit_(m20, 8), bit_(m20, 7));
+  s += b;
+  snprintf(b, sizeof b, "\n  OTG inputs (in_sel, 38 = 1, 3C = 0): IDDIG %02X AVALID %02X BVALID %02X VBUSVALID %02X SESSEND %02X",
+           (unsigned)(REG_READ(GPIO_FUNC0_IN_SEL_CFG_REG + 4 * USB_OTG_IDDIG_IN_IDX) & 0xFF), (unsigned)(REG_READ(GPIO_FUNC0_IN_SEL_CFG_REG + 4 * USB_OTG_AVALID_IN_IDX) & 0xFF),
+           (unsigned)(REG_READ(GPIO_FUNC0_IN_SEL_CFG_REG + 4 * USB_SRP_BVALID_IN_IDX) & 0xFF), (unsigned)(REG_READ(GPIO_FUNC0_IN_SEL_CFG_REG + 4 * USB_OTG_VBUSVALID_IN_IDX) & 0xFF),
+           (unsigned)(REG_READ(GPIO_FUNC0_IN_SEL_CFG_REG + 4 * USB_SRP_SESSEND_IN_IDX) & 0xFF));
+  s += b;
+  if (host_clock_on) {
+    const uint32_t U = 0x60080000;   // USB OTG (DWC2) registers
+    uint32_t hprt = REG_READ(U + 0x440);
+    int spd = (hprt >> 17) & 3;
+    snprintf(b, sizeof b, "\n  HPRT %08X: connected %d enabled %d reset %d power %d speed %s lines D+ %d D- %d | GUSBCFG %08X GOTGCTL %08X GINTSTS %08X HCFG %08X HFIR %08X",
+             (unsigned)hprt, bit_(hprt, 0), bit_(hprt, 2), bit_(hprt, 8), bit_(hprt, 12), spd == 1 ? "full" : spd == 2 ? "LOW" : spd == 0 ? "high?" : "?",
+             bit_(hprt, 10), bit_(hprt, 11), (unsigned)REG_READ(U + 0x0C), (unsigned)REG_READ(U + 0x00), (unsigned)REG_READ(U + 0x14),
+             (unsigned)REG_READ(U + 0x400), (unsigned)REG_READ(U + 0x404));
+    s += b;
+  }
+  return s;
+}
 
 namespace {
 struct Blk { uint16_t s, e; };
@@ -414,11 +480,24 @@ void qh_begin() {
   obd_rx = xStreamBufferCreate(2048, 1);
   obd_tx = xStreamBufferCreate(256, 1);
   prev_log = esp_log_set_vprintf(log_hook);
+  uint32_t o = usb_diag_opt();
+  if (o) Serial.printf("USB: TEST OPTIONS %u on (usb opt 0 = normal)\n", (unsigned)o);
+  if (o & 16) { REG_CLR_BIT(RTC_CNTL_USB_CONF_REG, 0x1FFFF); REG_WRITE(USB_WRAP_TEST_CONF_REG, 0); }
+  if (o & 32) {
+    uint32_t j = REG_READ(USB_SERIAL_JTAG_CONF0_REG);
+    j |= BIT(8); j &= ~(BIT(9) | BIT(10) | BIT(11) | BIT(12) | BIT(14));   // pull override on, all pulls off, pad off
+    REG_WRITE(USB_SERIAL_JTAG_CONF0_REG, j);
+  }
   usb_host_config_t hc = {};
   hc.skip_phy_setup = false; hc.intr_flags = ESP_INTR_FLAG_LEVEL1;
   install_err = usb_host_install(&hc); install_tried = true;
   Serial.printf("USB: host start (GPIO19 D-, GPIO20 D+): %s\n", esp_err_to_name(install_err));
   if (install_err != ESP_OK) return;
+  host_clock_on = true;
+  // Before the library task runs, so nothing has been enumerated yet.
+  if (o & 4) REG_SET_BIT(USB_WRAP_OTG_CONF_REG, BIT(21));
+  if (o & 8) REG_SET_BIT(USB_WRAP_OTG_CONF_REG, BIT(5) | BIT(6));
+  Serial.println(usb_regs());
   usb_ok = true;
   xTaskCreatePinnedToCore(lib_task, "usblib", 4096, nullptr, 5, nullptr, 0);
   xTaskCreatePinnedToCore(qh_task, "qh", 6144, nullptr, 4, nullptr, 0);
@@ -428,6 +507,13 @@ void qh_loop() {
   if (umsg_new) { umsg_new = false; ble_evt(String("obd:") + umsg); }
   // Read failures on the jack: tell the phone on the first one, then at most every 30 s while they go on.
   static uint32_t errs_told = 0, told_ms = 0;
+  // Register dump on the first failed read and once more 10 s later (serial only, for the laptop).
+  static uint8_t dumps = 0; static uint32_t dump_ms = 0;
+  if (hub_errs && dumps < 2 && (!dumps || millis() - dump_ms > 10000)) {
+    dumps++; dump_ms = millis();
+    Serial.printf("USB: failed reads so far %u\n", (unsigned)hub_errs);
+    Serial.println(usb_regs());
+  }
   if (hub_errs != errs_told && !dev && (!told_ms || millis() - told_ms >= 30000)) {
     errs_told = hub_errs; told_ms = millis();
     ble_evt("obd:USB: something is plugged into the jack, but the box can't read it (" + String(errs_told) +
