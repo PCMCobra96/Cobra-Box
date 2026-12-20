@@ -426,7 +426,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
   <div class="card"><div class="lbl">PCM link and oil input</div>
     <p class="sub" style="margin:4px 0 8px">If the pill says PCM 0/s with the key on, turn on safe mode: the box restarts and talks to the PCM the slow, plain way. Its OBD messages show in the ⚠ list.</p>
     <div class="irow"><button class="toggle" id="osOn" onclick="cmd('obd safe on')">Safe mode on</button><button class="toggle" id="osOff" onclick="cmd('obd safe off')">Safe mode off</button></div>
-    <p class="sub" style="margin:8px 0 8px">Box self-test. Results show in the ⚠ list, newest on top. Board test: box power off, unplug the OBD cable from the car, box power back on, key on. Car test: cable in, engine running.</p>
+    <p class="sub" style="margin:8px 0 8px">Box self-test. Results show in the ⚠ list, newest on top. Car test: OBDLink in the car, key on (engine off is fine). Bench test: the box's own parts. Board test: only for the old OBD board.</p>
     <div class="irow"><button class="toggle" onclick="cmd('test board')">Board test</button><button class="toggle" onclick="cmd('test car')">Car test</button><button class="toggle" onclick="cmd('test bench')">Bench test</button></div>
     <p class="sub" style="margin:8px 0 8px">Oil sender input: pick how it's wired on Board 2.</p>
     <div class="irow"><button class="toggle" id="od1" onclick="cmd('oil div 1')">Straight to the ADC</button><button class="toggle" id="od2" onclick="cmd('oil div 2')">100k / 100k divider</button></div>
@@ -502,7 +502,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 <script>
 // Self-update: a plain refresh is enough. version.json is fetched fresh (never cached); if it names a
 // newer version than this copy, the page reloads itself at ?v=<new>, which the phone has never cached.
-const APP_V=37;
+const APP_V=38;
 (function(){
   try{
     const q=new URLSearchParams(location.search), seen=+q.get('v')||0;
