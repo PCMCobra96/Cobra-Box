@@ -18,7 +18,8 @@ constexpr int PIN_SD_MISO = 13;
 constexpr int PIN_SD_CS = 10;
 // Optional alarm buzzer (5 V active module) on GPIO41: harmless with nothing wired.
 constexpr int PIN_BUZZER = 41;
-// QuarterHorse: native USB host on GPIO19 (D-, white) / GPIO20 (D+, green), USB-A jack powered from the 5 V rail.
+// USB-A jack: native USB host on GPIO19 (D-, blue wire, Board 1 hole A3) / GPIO20 (D+, green, hole A4), jack VBUS on the 5 V rail.
+// That side of the ESP32 has TWO ground pins at the USB end (rows 1-2): 19 = row 3, 20 = row 4 (checked Dec 19).
 constexpr int PIN_USB_DM = 19;
 constexpr int PIN_USB_DP = 20;
 // Not fitted (removed in v2): body relays, fan / A/C / clutch wire inputs, GPS board.

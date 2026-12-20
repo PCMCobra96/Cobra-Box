@@ -1,4 +1,4 @@
-// USB host + QuarterHorse link (firmware v2, Dec 19 2026). The box is the USB host (S3 native USB, GPIO19 D- white,
+// USB host + QuarterHorse link (firmware v2, Dec 19 2026). The box is the USB host (S3 native USB, GPIO19 D- blue (hole A3),
 // GPIO20 D+ green, the USB-A jack in the front wall, 5 V from the box regulator).
 //
 // v2: every USB event is logged (host start result, each device plugged in with its IDs and speed, unplug), and
@@ -585,7 +585,7 @@ String usb_report() {
   s += ", client " + String(usb_ok ? "running" : esp_err_to_name(client_err));
   s += ", plug-in events " + String((unsigned)n_new) + ", unplug events " + String((unsigned)n_gone);
   int n = seen_n;
-  if (!n) s += "\n  No USB device seen since power-up (check 5 V on the jack, white -> GPIO19, green -> GPIO20)";
+  if (!n) s += "\n  No USB device seen since power-up (check 5 V on the jack, D- (blue) -> GPIO19 hole A3, D+ (green) -> GPIO20 hole A4)";
   for (int i = max(0, n - 4); i < n; i++) {
     const Seen& d = seen[i % 4]; char b[140];
     snprintf(b, sizeof b, "\n  %.1f s: %04X:%04X \"%s\" class %u bcdDevice %04X %s speed address %u%s", d.ms / 1000.0f, d.vid, d.pid, d.prod, d.cls, d.bcd,
