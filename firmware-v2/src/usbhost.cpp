@@ -26,6 +26,7 @@
 #include "box.h"
 #include <SD.h>
 #include "usb/usb_host.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -72,6 +73,14 @@ struct Seen { uint32_t ms; uint16_t vid, pid; uint8_t cls, speed, addr; uint16_t
 Seen seen[4]; volatile int seen_n = 0;
 // One message for the phone, handed from the USB task to the main loop.
 char umsg[120]; volatile bool umsg_new = false;
+// A device the box can't read shows up only in the USB library's own log ("E HUB: Bad transfer status ...",
+// "Root port reset failed"), on the serial port. Count those lines so the phone can be told as well.
+volatile uint32_t hub_errs = 0;
+static vprintf_like_t prev_log = nullptr;
+static int log_hook(const char* fmt, va_list ap) {
+  if (fmt && (strstr(fmt, "transfer status") || strstr(fmt, "reset failed") || strstr(fmt, "Stage failed"))) hub_errs++;
+  return prev_log ? prev_log(fmt, ap) : vprintf(fmt, ap);
+}
 void usb_say(const char* s) { Serial.println(s); strncpy(umsg, s, sizeof(umsg) - 1); umsg[sizeof(umsg) - 1] = 0; umsg_new = true; }
 void str_desc(const usb_str_desc_t* d, char* out, int max) {
   int k = 0;
@@ -404,6 +413,7 @@ void qh_begin() {
   q_samples = xQueueCreate(64, sizeof(Sample));
   obd_rx = xStreamBufferCreate(2048, 1);
   obd_tx = xStreamBufferCreate(256, 1);
+  prev_log = esp_log_set_vprintf(log_hook);
   usb_host_config_t hc = {};
   hc.skip_phy_setup = false; hc.intr_flags = ESP_INTR_FLAG_LEVEL1;
   install_err = usb_host_install(&hc); install_tried = true;
@@ -416,6 +426,13 @@ void qh_begin() {
 
 void qh_loop() {
   if (umsg_new) { umsg_new = false; ble_evt(String("obd:") + umsg); }
+  // Read failures on the jack: tell the phone on the first one, then at most every 30 s while they go on.
+  static uint32_t errs_told = 0, told_ms = 0;
+  if (hub_errs != errs_told && !dev && (!told_ms || millis() - told_ms >= 30000)) {
+    errs_told = hub_errs; told_ms = millis();
+    ble_evt("obd:USB: something is plugged into the jack, but the box can't read it (" + String(errs_told) +
+            " failed reads). The jack's two data wires are swapped or broken, or its red wire isn't on 5 V");
+  }
   if (!q_samples) return;
   Sample s;
   while (xQueueReceive(q_samples, &s, 0) == pdTRUE) {

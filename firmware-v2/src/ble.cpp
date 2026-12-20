@@ -254,7 +254,34 @@ void pump_download() {
 
 void ble_pump_inner(NimBLEServer* srv);
 void ble_pump();
-void ble_evt(const String& s) { if (cEvt) evt(s); }
+// Box messages sent while no phone page is reading (at start-up: which OBD adapter it found, USB devices) are
+// kept and sent once a page starts reading, so they reach the app's list instead of being lost.
+struct Kept { uint32_t ms; char s[180]; };
+static Kept kept[8]; static int kept_n = 0, kept_head = 0;
+static portMUX_TYPE kept_mux = portMUX_INITIALIZER_UNLOCKED;
+static bool page_reading() { uint32_t p = page_seen_ms; return p && (int32_t)(millis() - p) < 6000; }
+void ble_evt(const String& s) {
+  // The PCM-silent line repeats every 10 s on its own; keeping it would push the start-up lines out.
+  if (s.startsWith("obd:") && !page_reading() && s.indexOf("PCM not answering") < 0 && s.indexOf("PCM answering") < 0) {
+    uint32_t now = millis();
+    portENTER_CRITICAL(&kept_mux);
+    Kept& k = kept[kept_head]; k.ms = now; strncpy(k.s, s.c_str() + 4, sizeof(k.s) - 1); k.s[sizeof(k.s) - 1] = 0;
+    kept_head = (kept_head + 1) % 8; if (kept_n < 8) kept_n++;
+    portEXIT_CRITICAL(&kept_mux);
+  }
+  if (cEvt) evt(s);
+}
+// Called while a page reads: sends the kept messages, oldest first, one every 150 ms.
+static void replay_kept() {
+  static uint32_t last = 0;
+  if (!kept_n || millis() - last < 150) return;
+  last = millis();
+  Kept k;
+  portENTER_CRITICAL(&kept_mux);
+  int i = (kept_head - kept_n + 8) % 8; k = kept[i]; kept_n--;
+  portEXIT_CRITICAL(&kept_mux);
+  if (cEvt) evt("obd:(" + String((millis() - k.ms) / 1000) + " s ago, before the app connected) " + String(k.s));
+}
 
 void ble_begin() {
   cmdq = xQueueCreate(16, sizeof(CmdMsg));
@@ -336,6 +363,7 @@ void ble_pump_inner(NimBLEServer* srv) {
   static uint8_t tick = 0; static int other = 1;
   // No page reading: one G + one A frame a second, so the link stays clear for the page's connect steps.
   bool page_on = page_seen_ms && (int32_t)(millis() - page_seen_ms) < 6000;
+  if (page_on) replay_kept();
   if (!page_on) {
     if (millis() - last_live >= 1000) { last_live = millis(); send_g(); send_frame(0); }
     return;

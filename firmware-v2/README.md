@@ -49,3 +49,13 @@ box's USB-A jack.
 - Simulation scenarios 13-16 cover the USB link (power-up, a 38400 factory rate, plugging in and out mid-drive,
   car off). The USB jack itself has never shown a device on the real box: the first boot after flashing prints
   "USB: device 0403:6015 plugged in" if the jack's wiring is right.
+
+## v2.1 (Dec 19, evening)
+
+- Messages the box sends while no phone page is reading (at start-up: which OBD adapter it found, USB devices
+  plugged in) are kept (last 8) and sent once the page starts reading, marked "(N s ago, before the app
+  connected)". Before this they were lost, because the box finds its adapter about 1.5 s after power-up and
+  the phone connects 5 to 40 s later.
+- USB jack read failures (the USB library's own "Bad transfer status", "Root port reset failed", "Stage
+  failed" log lines) are counted and reported to the phone: "USB: something is plugged into the jack, but the
+  box can't read it (N failed reads) ...", first time and then at most every 30 s.
