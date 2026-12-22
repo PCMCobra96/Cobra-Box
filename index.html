@@ -177,12 +177,12 @@ input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var
 /* 3D car view (Car tab): full width, no card around it */
 .car3d{margin:0 -14px}
 .carhd{padding:4px 18px 0} .carhd .t{font-size:24px;font-weight:800;font-style:italic;letter-spacing:-.01em} .carhd .on{color:var(--ink);font-weight:600}
-#c3wrap{position:relative;height:min(38vh,290px);touch-action:pan-y;margin-top:-6px}
+#c3wrap{position:relative;height:min(38vh,290px);touch-action:pan-y;margin-top:6px}
 #c3{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y!important}
 #c3msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;text-align:center;padding:0 40px}
 .carbar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 14px}
-.sw{display:flex;gap:2px} .sw button{min-height:44px;width:36px;padding:0;background:none;border:0;display:grid;place-items:center}
-.sw button::before{content:"";width:26px;height:26px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25),0 0 0 1px rgba(0,0,0,.25)} .sw button.sel::before{outline:2px solid var(--acc);outline-offset:3px}
+.sw{display:flex;gap:0} .sw button{min-height:44px;width:33px;padding:0;background:none;border:0;display:grid;place-items:center}
+.sw button::before{content:"";width:22px;height:22px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25),0 0 0 1px rgba(0,0,0,.25)} .sw button.sel::before{outline:2px solid var(--acc);outline-offset:3px}
 .c3st{display:flex;justify-content:space-between;font-size:14px;color:var(--quiet);padding:8px 18px 0}
 @media (orientation:landscape) and (max-height:520px){#c3wrap{height:230px}}
 /* Cluster view: phone sideways on the Drive tab. White-face gauges with chrome rings and orange needles
@@ -258,7 +258,7 @@ body:not(.on) .tile .v,body:not(.on) .mphbox,body:not(.on) .gear{opacity:.45}
 /* segmented control */
 .seg{display:flex;gap:3px;padding:3px;border-radius:15px;background:var(--card2)} .seg button,.seg .toggle{flex:1;min-height:44px;padding:0 10px;font-size:15px;background:none;border:0;border-radius:12px;color:var(--quiet);white-space:nowrap}
 .seg button.sel,.seg .toggle.lit{background:var(--acc);color:#04121f} body.light .seg button.sel,body.light .seg .toggle.lit{color:#fff}
-.seg.sm button{padding:0 11px;font-size:14px} .seg.sm{flex:none} .seg.sm button:active{background:var(--line)}
+.seg.sm button{padding:0 9px;font-size:14px} .seg.sm{flex:none} .seg.sm button:active{background:var(--line)}
 .pg{display:none} .pg.sel{display:block}
 /* Fuel, Car */
 .bigrow{display:flex;justify-content:space-between;align-items:baseline;margin-top:4px} .bigrow .big{font-size:46px;line-height:1.05} .bigrow .r .big{font-size:30px} .bigrow small{color:var(--quiet);font-size:14px;margin-left:6px} .big2n{font-size:30px}
@@ -433,7 +433,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
   <div class="car3d">
     <div class="carhd"><div class="t">1996 Mustang Cobra</div><div class="sub"><span id="c3eng">Engine off</span> · <span id="c3lt">Lights off</span></div></div>
     <div id="c3wrap"><canvas id="c3"></canvas><div id="c3msg" class="sub" data-c3msg>Loading your car…</div></div>
-    <div class="carbar"><div class="seg sm" id="c3views"><button data-v="front34">Front</button><button data-v="side">Side</button><button data-v="rear34">Rear</button></div>
+    <div class="carbar"><div class="seg sm" id="c3views"><button data-v="front34">Front</button><button data-v="side">Side</button><button data-v="rear34">Rear</button><button data-v="seats">Seats</button></div>
       <div class="sw" id="c3sw"><button style="--c:#0b0c0f" data-c="#07080a" aria-label="Black"></button><button style="--c:#8e0f18" data-c="#7d0810" aria-label="Laser Red"></button><button style="--c:#eceae4" data-c="#e9e7e0" aria-label="Crystal White"></button><button style="--c:linear-gradient(135deg,#7a3fa0,#1f7a5c 55%,#b08a2e)" data-c="mystic" aria-label="Mystic"></button></div></div>
     <div class="c3st relayui"><span id="c3wl" class="relayui">Driver window up</span><span id="c3wr" class="relayui">Passenger window up</span></div>
   </div>
@@ -590,7 +590,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 <script>
 // Self-update: a plain refresh is enough. version.json is fetched fresh (never cached); if it names a
 // newer version than this copy, the page reloads itself at ?v=<new>, which the phone has never cached.
-const APP_V=39;
+const APP_V=40;
 (function(){
   try{
     const q=new URLSearchParams(location.search), seen=+q.get('v')||0;
@@ -1549,8 +1549,8 @@ function paint(c){ if(v) v.setPaint(c); document.querySelectorAll('#c3sw button'
 window.loadCar=async()=>{
   if(v||busy) return; busy=true;
   try{
-    const {carView}=await import('./car3d.js?v=39');
-    v=carView({canvas:$('c3'),wrap:$('c3wrap'),state:window.carState,paint:'#07080a',url:'car.glb?v=39',
+    const {carView}=await import('./car3d.js?v=40');
+    v=carView({canvas:$('c3'),wrap:$('c3wrap'),state:window.carState,paint:'#07080a',url:'car.glb?v=40',
       onReady(){ $('c3msg').remove(); paint(saved()); },
       onFrame(st){ const S=window.carState;
         text('c3eng',st.running?'Engine running':'Engine off',st.running); text('c3lt',S.head?'Headlights on':S.park?'Parking lights on':'Lights off',S.head||S.park);
