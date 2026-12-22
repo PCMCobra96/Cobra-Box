@@ -1596,8 +1596,8 @@ function paint(c){ if(v) v.setPaint(c); document.querySelectorAll('#c3sw button'
 window.loadCar=async()=>{
   if(v||busy) return; busy=true;
   try{
-    const {carView}=await import('./car3d.js?v=40');
-    v=carView({canvas:$('c3'),wrap:$('c3wrap'),state:window.carState,paint:'#07080a',url:'car.glb?v=40',
+    const {carView}=await import('./car3d.js?v=44');
+    v=carView({canvas:$('c3'),wrap:$('c3wrap'),state:window.carState,paint:'#07080a',url:'car.glb?v=44',
       onReady(){ $('c3msg').remove(); paint(saved()); },
       onFrame(st){ const S=window.carState;
         text('c3eng',st.running?'Engine running':'Engine off',st.running); text('c3lt',S.head?'Headlights on':S.park?'Parking lights on':'Lights off',S.head||S.park);
