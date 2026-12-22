@@ -590,7 +590,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 <script>
 // Self-update: a plain refresh is enough. version.json is fetched fresh (never cached); if it names a
 // newer version than this copy, the page reloads itself at ?v=<new>, which the phone has never cached.
-const APP_V=40;
+const APP_V=44;
 (function(){
   try{
     const q=new URLSearchParams(location.search), seen=+q.get('v')||0;
@@ -1549,8 +1549,8 @@ function paint(c){ if(v) v.setPaint(c); document.querySelectorAll('#c3sw button'
 window.loadCar=async()=>{
   if(v||busy) return; busy=true;
   try{
-    const {carView}=await import('./car3d.js?v=40');
-    v=carView({canvas:$('c3'),wrap:$('c3wrap'),state:window.carState,paint:'#07080a',url:'car.glb?v=40',
+    const {carView}=await import('./car3d.js?v=44');
+    v=carView({canvas:$('c3'),wrap:$('c3wrap'),state:window.carState,paint:'#07080a',url:'car.glb?v=44',
       onReady(){ $('c3msg').remove(); paint(saved()); },
       onFrame(st){ const S=window.carState;
         text('c3eng',st.running?'Engine running':'Engine off',st.running); text('c3lt',S.head?'Headlights on':S.park?'Parking lights on':'Lights off',S.head||S.park);
