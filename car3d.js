@@ -40,39 +40,52 @@ export function carView({canvas, wrap, state: S, paint = '#07080a', url = 'car.g
   const lampM = (c, e, o = {}) => std({color: c, emissive: e, emissiveIntensity: 0, roughness: .12, ...o});
   const M = {
     paint: paintM,
-    glossblack: phy({color: 0x050506, roughness: .3, clearcoat: 1, clearcoatRoughness: .04}),
+    glossblack: phy({side: DS, color: 0x050506, roughness: .3, clearcoat: 1, clearcoatRoughness: .04}),
     gap: std({color: 0x010101, roughness: 1, envMapIntensity: 0}),
     under: std({color: 0x060606, roughness: 1, envMapIntensity: .15, side: DS}),
     trim: std({color: 0x050506, roughness: .5, envMapIntensity: .28, side: DS}),
+    satin: phy({color: 0x030304, roughness: .5, specularIntensity: .3, envMapIntensity: .3, side: DS}),
     dark: std({color: 0x040405, roughness: .8, envMapIntensity: .15, side: DS}),
-    mesh: std({color: 0x16181b, roughness: .5, metalness: .6, side: DS}),
+    mesh: std({color: 0x16181b, roughness: .7, metalness: .3, side: DS}),
     chrome: std({color: 0xf2f4f6, metalness: 1, roughness: .12, side: DS}),
     chromeD: std({color: 0x3a3d42, metalness: .9, roughness: .3, side: DS}),
-    reflector: std({color: 0xdfe5ea, metalness: .95, roughness: .16, side: DS, emissive: 0xfff1d6, emissiveIntensity: 0, envMapIntensity: 1.5}),
-    lens: phy({color: 0xffffff, transparent: true, opacity: .16, roughness: .03, clearcoat: 1, depthWrite: false}),
-    lensC: phy({color: 0xf4ead8, transparent: true, opacity: .34, roughness: .12, clearcoat: 1, depthWrite: false}),
-    amber: phy({color: 0xff8a10, transparent: true, opacity: .86, roughness: .1, clearcoat: 1, emissive: 0xff8a10, emissiveIntensity: .12}),
+    reflector: std({color: 0xffffff, metalness: .55, roughness: .25, side: DS, emissive: 0xfff1d6, emissiveIntensity: 0, envMapIntensity: 1.5}),
+    reflC: std({color: 0xffffff, metalness: .35, roughness: .3, side: DS}), bezel: phy({color: 0xc3ccd3, roughness: .22, metalness: .15, clearcoat: 1}),
+    lens: phy({color: 0xffffff, transparent: true, opacity: .10, roughness: .03, clearcoat: 1, depthWrite: false}),
+    lensC: phy({color: 0xf4ead8, transparent: true, opacity: .12, roughness: .12, clearcoat: 1, depthWrite: false}),
+    amber: phy({color: 0xff9412, transparent: true, opacity: .8, roughness: .1, clearcoat: 1, emissive: 0xff8a10, emissiveIntensity: .12}),
     tail: phy({color: 0xb00a10, roughness: .18, clearcoat: 1, clearcoatRoughness: .03, emissive: 0xff1208, emissiveIntensity: .1}),
     backup: phy({color: 0xd9d4d2, roughness: .15, clearcoat: 1}),
-    fog: phy({side: DS, color: 0xe9edf0, metalness: .6, roughness: .12, clearcoat: 1, emissive: 0xfff4d8, emissiveIntensity: 0}),
-    glass: phy({color: 0x0a0d10, transparent: true, opacity: .62, roughness: .02, metalness: 0, clearcoat: 1, clearcoatRoughness: 0, envMapIntensity: 1.2, side: DS, depthWrite: false}),
+    fog: phy({side: DS, color: 0xdfe4e8, metalness: .25, roughness: .2, clearcoat: 1, emissive: 0xfff4d8, emissiveIntensity: 0}),
+    glass: phy({color: 0x0a0d10, transparent: true, opacity: .46, roughness: .02, metalness: 0, clearcoat: 1, clearcoatRoughness: 0, envMapIntensity: 1.2, side: DS, depthWrite: false}),
+    glassW: phy({color: 0x0b0f11, transparent: true, opacity: .26, roughness: .02, clearcoat: 1, clearcoatRoughness: 0, envMapIntensity: .75, side: DS, depthWrite: false}),
     plate: std({color: 0x17191d, roughness: .4}),
-    seat: std({color: 0x4b4a48, roughness: .8, envMapIntensity: .8}), dash: std({color: 0x121314, roughness: .85, envMapIntensity: .5, side: DS}),
+    seat: std({color: 0x141518, roughness: .55, envMapIntensity: .9}), seatin: std({color: 0x9d9c99, roughness: .95, envMapIntensity: 1.1}), dash: std({color: 0x121314, roughness: .85, envMapIntensity: .5, side: DS}),
     tire: std({color: 0x0c0c0d, roughness: .82, envMapIntensity: .7, side: DS}),
-    rim: std({color: 0xb0b4b9, metalness: .85, roughness: .3}), rimlip: std({color: 0xe8ebee, metalness: 1, roughness: .1, side: DS}),
-    barrel: std({color: 0x4a4d52, metalness: .8, roughness: .4, side: DS}),
+    rim: std({color: 0xc9ccd0, metalness: .85, roughness: .26, envMapIntensity: 1.6}), rimlip: std({color: 0xe8ebee, metalness: 1, roughness: .2, envMapIntensity: 1.7, side: DS}),
+    barrel: std({color: 0x85888c, metalness: .8, roughness: .4, side: DS}),
     rotor: std({color: 0x6a6d70, metalness: .8, roughness: .42, side: DS}), caliper: std({color: 0x24262a, metalness: .4, roughness: .5}),
   };
   /* honeycomb for the grille and hood vents */
   { const c = document.createElement('canvas'); c.width = 56; c.height = 97; const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 56, 97); x.strokeStyle = '#fff'; x.lineWidth = 9;
     const hex = (cx, cy) => { x.beginPath(); for (let i = 0; i < 7; i++) { const a = Math.PI / 6 + i * Math.PI / 3; x[i ? 'lineTo' : 'moveTo'](cx + 32.3 * Math.cos(a), cy + 32.3 * Math.sin(a)); } x.stroke(); };
     [[28, 0], [28, 97], [0, 48.5], [56, 48.5]].forEach(p => hex(...p));
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; M.mesh.map = t; M.mesh.color.set(0x3c4045); M.mesh.envMapIntensity = .7; }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; M.mesh.map = t; M.mesh.color.set(0x1d1f22); M.mesh.envMapIntensity = .5; }
   /* tail lamp lenses: ribbed, brighter lower band, dark at the edges */
   { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 0, 256);
     [[0, '#5a0508'], [.12, '#a80a10'], [.5, '#8c070c'], [.62, '#74060a'], [.66, '#e01a1e'], [.9, '#c20f14'], [1, '#6a0508']].forEach(s => g.addColorStop(...s)); x.fillStyle = g; x.fillRect(0, 0, 64, 256);
     x.fillStyle = 'rgba(0,0,0,.28)'; for (let i = 0; i < 256; i += 8) x.fillRect(0, i, 64, 3); x.fillStyle = 'rgba(255,120,110,.16)'; for (let i = 0; i < 64; i += 16) x.fillRect(i, 0, 6, 256);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4; M.tail.map = t; M.tail.emissiveMap = t; M.tail.color.set(0xffffff); M.tail.emissive.set(0xff8070); }
+  /* headlamp: faceted reflector around a shielded bulb, seen through the clear lens; corner lamp: fine ribs */
+  { const tex = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    M.reflector.map = tex(768, 320, x => { x.fillStyle = '#aab4bc'; x.fillRect(0, 0, 768, 320);
+      for (let i = 0; i < 12; i++) for (let j = 0; j < 5; j++) { const g = x.createLinearGradient(i * 64, j * 64, i * 64 + 64 * rnd(), j * 64 + 64), a = 135 + 120 * rnd(), b = 150 + 105 * rnd(), k = v => `rgb(${v * .95 | 0},${v * .99 | 0},${v | 0})`; g.addColorStop(0, k(a)); g.addColorStop(1, k(b)); x.fillStyle = g; x.fillRect(i * 64, j * 64, 64, 64); }
+      x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 3; for (let i = 0; i < 13; i++) { x.beginPath(); x.moveTo(i * 64, 0); x.lineTo(i * 64, 320); x.stroke(); } for (let j = 0; j < 6; j++) { x.beginPath(); x.moveTo(0, j * 64); x.lineTo(768, j * 64); x.stroke(); }
+      const e = (cx, cy, rx, ry, f, a = 0) => { x.beginPath(); x.ellipse(cx, cy, rx, ry, a, 0, 7); x.fillStyle = f; x.fill(); };
+      x.filter = 'blur(5px)'; x.strokeStyle = 'rgba(70,80,88,.75)'; x.lineWidth = 16; x.beginPath(); x.ellipse(430, 330, 230, 150, 0, Math.PI * 1.08, Math.PI * 1.9); x.stroke();
+      e(500, 118, 62, 34, 'rgba(84,94,102,.8)', -.15); e(488, 108, 40, 17, '#ffffff', -.15); e(300, 236, 90, 20, 'rgba(255,255,255,.85)', .1); x.filter = 'none'; });
+    M.reflC.map = tex(256, 256, x => { x.fillStyle = '#d9d6cf'; x.fillRect(0, 0, 256, 256); for (let i = 0; i < 256; i += 6) { x.fillStyle = 'rgba(60,55,48,.28)'; x.fillRect(i, 0, 2, 256); } [40, 100, 160, 220].forEach(y => { x.fillStyle = 'rgba(80,70,58,.35)'; x.fillRect(0, y, 256, 9); x.fillStyle = 'rgba(255,255,255,.6)'; x.fillRect(0, y + 9, 256, 10); }); }); }
   const sill = new THREE.Plane(new THREE.Vector3(0, 1, 0), -34.1), sillW = sill.clone();
   const paneM = M.glass.clone(); paneM.clippingPlanes = [sillW];
 
@@ -88,10 +101,13 @@ export function carView({canvas, wrap, state: S, paint = '#07080a', url = 'car.g
       if (n === 'tail') { const p = o.geometry.attributes.position, uv = new Float32Array(p.count * 2), v = new THREE.Vector3();
         for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); uv[2 * i] = (v.z + v.x) / 1.3; uv[2 * i + 1] = v.y > 24 && v.y < 34 ? (v.y - 26.8) / 6.6 : .25; }
         o.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); }
+      if (n === 'reflector' || n === 'reflC') { const p = o.geometry.attributes.position, uv = new Float32Array(p.count * 2), v = new THREE.Vector3(), hd = n === 'reflector';
+        for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); const z = Math.abs(v.z); uv[2 * i] = hd ? (z - 12) / 11.8 : (z - v.x + 53) / 12; uv[2 * i + 1] = (v.y - 21.2) / 4.8; }
+        o.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); }
       if (n === 'mesh') { const p = o.geometry.attributes.position, uv = new Float32Array(p.count * 2), v = new THREE.Vector3();   // flat projection: from the front for the grille, from above for the vents
         for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); const top = v.x < 62; uv[2 * i] = v.z / .62; uv[2 * i + 1] = (top ? v.x : v.y) / 1.07; }
         o.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); }
-      if (n === 'glass' || n.startsWith('lens')) o.renderOrder = 2; });
+      if (n.startsWith('glass') || n.startsWith('lens')) o.renderOrder = 2; });
     [...g.scene.children].forEach(o => { const n = o.name;
       if (/^(wheel|brake)/.test(n)) { car.add(o); if (n.startsWith('wheel')) wheels.push(o); }
       else { body.add(o); if (/^glass[LR]$/.test(n)) { panes[n.slice(-1)] = o; o.userData.y = o.position.y; o.traverse(q => { if (q.isMesh) q.material = paneM; }); } } });
@@ -137,12 +153,16 @@ export function carView({canvas, wrap, state: S, paint = '#07080a', url = 'car.g
     ctl.update(); onFrame && onFrame(st); renderer.render(scene, cam);
   }
   const VIEWS = {front34: [1, .30, .72], rear34: [-1, .34, .72], side: [0, .2, 1], front: [1, .2, .001], top: [.55, 1.4, .5]};
-  let dist = 330;
+  const HOME = ctl.target.clone(), SEATS = {at: new THREE.Vector3(-6, 30, 0), from: new THREE.Vector3(92, 47, -30)};   // through the windshield, from above the hood
+  let dist = 330, dist0 = 330;
+  const seatDist = () => 116 / Math.min(1.5, cam.aspect) * 1.4;
   function size() { const w = wrap.clientWidth, h = wrap.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h;
-    dist = Math.max(215, 418 / Math.min(2.2, cam.aspect)); if (!cam.userData.set) { cam.userData.set = 1; cam.position.set(...VIEWS.front34); } cam.position.sub(ctl.target).setLength(dist).add(ctl.target); cam.updateProjectionMatrix(); }
+    dist = Math.max(215, 418 / Math.min(2.2, cam.aspect)); dist0 = dist; if (cam.userData.seats) dist = seatDist(); if (!cam.userData.set) { cam.userData.set = 1; cam.position.set(...VIEWS.front34); } cam.position.sub(ctl.target).setLength(dist).add(ctl.target); cam.updateProjectionMatrix(); }
   let fly = null;
-  function view(n) { const v = new THREE.Vector3(...VIEWS[n]).setLength(dist).add(ctl.target), a = cam.position.clone(); const t0 = performance.now(); ctl.autoRotate = false; idleAt = t0 + 12000;
-    fly = now => { const u = Math.min(1, (now - t0) / 550), k = u * u * (3 - 2 * u); cam.position.lerpVectors(a, v, k).sub(ctl.target).setLength(dist).add(ctl.target); if (u >= 1) fly = null; }; }
+  function view(n) { const seats = n === 'seats', to = seats ? SEATS.at : HOME, d0 = cam.position.distanceTo(ctl.target), d1 = seats ? seatDist() : n === 'side' ? dist0 * 1.09 : dist0;
+    const dirA = cam.position.clone().sub(ctl.target).normalize(), dirB = (seats ? SEATS.from.clone() : new THREE.Vector3(...VIEWS[n])).normalize(), tA = ctl.target.clone(), t0 = performance.now();
+    cam.userData.seats = seats; dist = d1; ctl.enableRotate = !seats; ctl.autoRotate = false; idleAt = seats ? 0 : t0 + 12000;   // up close the car stays put: turning would take the camera through the roof
+    fly = now => { const u = Math.min(1, (now - t0) / 600), k = u * u * (3 - 2 * u); ctl.target.lerpVectors(tA, to, k); cam.position.lerpVectors(dirA, dirB, k).setLength(d0 + (d1 - d0) * k).add(ctl.target); if (u >= 1) fly = null; }; }
   new ResizeObserver(size).observe(wrap); size();
   renderer.setAnimationLoop(now => { if (paused) return; if (wrap.offsetParent && !document.hidden) { if (fly) fly(now); draw(now); } else last = now; });
   const setPaint = c => { const my = c === 'mystic';   // Mystic: the '96-only colour-shift paint
