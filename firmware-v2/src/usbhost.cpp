@@ -547,7 +547,7 @@ void qh_loop() {
       if (!log_t0) log_t0 = s.ms;
       double t = (s.ms - log_t0) / 1000.0;
       lf.write((const uint8_t*)&t, 8);     // little endian f64, like struct.pack("<d")
-      lf.write(s.d, n_data);
+      if (lf.write(s.d, n_data) != n_data) { stop_log(); ble_evt("obd:The SD card stopped answering, so the QuarterHorse log is closed"); }
       live.qh_samples++;
     }
   }
@@ -582,13 +582,15 @@ String qh_cmd(const String& c) {
 String qh_mark() {
   static int n = 0; n++;
   float t = (logging && log_t0) ? (last_sample_ms - log_t0) / 1000.0f : -1;
-  File m = SD.open("/logs/marks.csv", FILE_APPEND);
+  bool card = log_sd_ok() && log_card_lock(200);
+  File m; if (card) m = SD.open("/logs/marks.csv", FILE_APPEND);
   if (m) {
     if (m.size() == 0) m.println("mark,qh_log,qh_time_s,drive_log,box_ms,rpm,mph");
     m.println(String(n) + "," + (logging ? log_name.substring(6) : String("-")) + "," + (t >= 0 ? String(t, 2) : String("")) + "," +
               log_current_name() + "," + String(millis()) + "," + (isnan(live.rpm) ? String("") : String(live.rpm, 0)) + "," + (isnan(live.mph) ? String("") : String(live.mph, 1)));
     m.close();
   }
+  if (card) log_card_unlock();
   return String(n) + (t >= 0 ? " at " + String(t, 1) + " s in " + log_name.substring(6) : String(" (no QuarterHorse log running)"));
 }
 

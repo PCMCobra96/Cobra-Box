@@ -11,7 +11,7 @@
 #include <esp_chip_info.h>
 #include <esp_heap_caps.h>
 
-static const char* FW_VERSION = "v2.5 (Dec 22 2026)";
+static const char* FW_VERSION = "v2.6 (Dec 22 2026)";
 
 // ---- clock: the phone sends "time <unix> <minutes east of UTC>" when it connects (the box has no clock) ----
 namespace { int64_t clock_base = 0; uint32_t clock_ms = 0; int clock_tz = 0; }
@@ -77,10 +77,9 @@ void sensors_loop() {
 
 // One-line health check: boot, every 10 s on the USB serial monitor, and the phone's "status" command.
 String status_line() {
-  return String("SD ") + (log_sd_ok() ? "ok" : "MISSING") +
+  return "SD " + log_card_status() +
          " | ADC1 " + (analog_ok() ? "ok" : "MISSING") + " | ADC2 " + (analog2_ok() ? "ok" : "MISSING") +
          " | slowest pass " + String(last_max) + " ms" + (last_max > 20 ? " (" + String(last_part) + ")" : String("")) +
-         " | " + log_card_status() +
          " | G " + (imu_ok() ? (imu_ready() ? "ok" : "learning") : "MISSING") +
          " | OBD " + obd_status() +
          " | QH " + qh_status() +

@@ -275,7 +275,7 @@ bool log_delete(const String& name);
 String log_current_name();
 bool log_sd_ok();
 bool log_card_lock(uint32_t ms); void log_card_unlock();   // hold the card (its own task writes the logs)
-String log_card_status();                // slowest card write, rows lost
+String log_card_status();                // "ok (slowest write N ms, N rows lost)" or "MISSING (drive log off)"
 bool analog_ok();
 bool analog2_ok();
 String status_line();                    // one-line health summary (boot, every 10 s on serial, phone "status")

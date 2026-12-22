@@ -60,7 +60,11 @@ void cmd_handle(String cmd, bool from_phone) {
   cmd.trim();
   if (!cmd.length()) return;
   if (v2_commands(cmd, from_phone)) return;
-  if (cmd == "list") { evt("list:" + log_list()); return; }
+  if (cmd == "list") {
+    evt("list:" + log_list());
+    if (!log_sd_ok()) evt("msg:The drive log isn't available (no working SD card). PCM readings still work");
+    return;
+  }
   if (cmd.startsWith("get ")) {
     if (log_open_read(cmd.substring(4))) { ble_download_start(); evt("ok:" + cmd); }
     else evt("err:" + cmd);
@@ -213,7 +217,7 @@ void cmd_handle(String cmd, bool from_phone) {
   if (cmd == "g zero") { evt("msg:" + imu_zero()); return; }
   if (cmd == "g reset") { live.g_acc_max = live.g_brk_max = live.g_lat_max = 0; evt("ok:g reset"); return; }
   if (cmd == "run arm") { perf_arm(); evt("ok:run arm"); return; }
-  if (cmd == "log start") { String nm = log_clip_start(); evt(nm.length() ? "log_on:" + nm : String("err:no SD card")); return; }
+  if (cmd == "log start") { String nm = log_clip_start(); evt(nm.length() ? "log_on:" + nm : String("err:start a log, there's no working SD card. PCM readings still work. Looking for the card again now")); return; }
   if (cmd == "log stop")  { String nm = log_clip_stop();  evt(nm.length() ? "log_off:" + nm : String("err:log stop")); return; }
   if (cmd == "trip reset") { live.trip_miles = 0; live.trip_gal = 0; live.mpg_trip = NAN; settings_save(); evt("msg:trip reset"); return; }
   evt("err:" + cmd);   // unknown (v1's relay board commands are gone in v2)

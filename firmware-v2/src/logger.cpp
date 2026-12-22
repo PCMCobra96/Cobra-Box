@@ -7,6 +7,9 @@
 // and puts it in a 64 KB queue. Before, the main loop wrote the card itself, and each write to a card that has
 // stopped answering (loose card or wire) waits 300-500 ms or more, over and over: the PCM readings fell from
 // 30 a second to about 1 until the box was restarted. Now a bad card costs log rows, never PCM readings.
+//
+// v2.6: the card is optional. With no card, or one that cuts out, the phone is told once that the drive log isn't
+// available, and everything else runs as normal. Only the card task ever looks for a card or waits on it.
 #include "box.h"
 #include <SPI.h>
 #include <SD.h>
@@ -18,6 +21,12 @@
 
 namespace {
 volatile bool sd_ok = false;
+volatile bool looked = false, look_now = false;   // the first look for a card is done; look again without waiting 30 s (Start log)
+#ifndef CARD_RETRY_MS
+#define CARD_RETRY_MS 30000            // how often to look for a missing card (the simulator uses less)
+#endif
+constexpr int MAX_LOST = 3;           // a card that cuts out this many times is left alone until the next start or Start log
+volatile int lost_n = 0;
 File f, rd, clip;                    // f and clip: only touched while holding the card lock
 String cur, clip_name;
 uint32_t clip_t0 = 0;
@@ -31,7 +40,7 @@ constexpr size_t QUEUE_BYTES = 64 * 1024, MSG_MAX = 900;
 MessageBufferHandle_t q = nullptr; StaticMessageBuffer_t q_ctl;
 SemaphoreHandle_t mx = nullptr;                              // the card lock
 volatile uint32_t rows_dropped = 0, slow_ms = 0;             // rows that didn't fit, slowest card write so far
-volatile uint8_t card_event = 0;                             // 1 = card stopped answering, 2 = card is back (told to the phone by log_loop)
+volatile uint8_t card_event = 0;                             // what log_loop tells the phone: 1 = card stopped answering, 2 = card is back, 3 = no card at start-up, 4 = given up on a card that keeps cutting out
 
 // Holds the card lock for a scope. ok = false: the card task is stuck in a slow write, try again later.
 struct Card {
@@ -60,8 +69,8 @@ String next_name(const char* stem = "drive") {
 }  // namespace
 
 // The card has gone missing on some boots (loose fit or a slow card): if the normal start fails, try again at a
-// slower SPI clock. The card task keeps retrying every 30 s (and Start log does too), so a reseated card is picked
-// up without a restart.
+// slower SPI clock. Called only by the card task, which looks again every 30 s (at once after Start log), so a
+// reseated card is picked up without a restart. With no card in, one look can wait a second or more.
 bool sd_try() {
   SD.end();
   bool k = SD.begin(PIN_SD_CS);
@@ -102,22 +111,27 @@ void card_lost() {
   sd_ok = false;
   if (f) f.close();
   if (clip) clip.close();
-  f = File(); clip = File();
+  if (rd) rd.close();
+  f = File(); clip = File(); rd = File();
   vTaskDelay(1);
   SD.end();
-  card_event = 1;                                            // rows still in the queue are read and thrown away by card_task
+  lost_n = lost_n + 1;
+  card_event = lost_n >= MAX_LOST ? 4 : 1;                   // rows still in the queue are read and thrown away by card_task
 }
 
 void card_task(void*) {
   static char m[MSG_MAX + 1];
-  uint32_t last_flush = 0, retry_ms = millis(); int bad = 0;
+  uint32_t last_flush = 0, retry_ms; int bad = 0;
+  { Card c(1000); if (!sd_try()) card_event = 3; }           // here and not at start-up: the box never waits for a card
+  looked = true; retry_ms = millis();
   for (;;) {
     size_t n = xMessageBufferReceive(q, m, MSG_MAX, pdMS_TO_TICKS(200));
     vTaskDelay(1);                                           // core 0's idle task always gets a turn
     if (!sd_ok) {
-      if (millis() - retry_ms > 30000) {
+      if (look_now || (lost_n < MAX_LOST && millis() - retry_ms > CARD_RETRY_MS)) {
+        bool asked = look_now; look_now = false;
         Card c(1000);
-        if (c.ok && !sd_ok && sd_try()) card_event = 2;
+        if (c.ok && !sd_ok) { if (sd_try()) card_event = 2; else if (asked) card_event = 3; }
         retry_ms = millis();
       }
       continue;
@@ -154,7 +168,6 @@ void log_begin() {
   uint8_t* store = (uint8_t*)heap_caps_malloc(QUEUE_BYTES + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (store) q = xMessageBufferCreateStatic(QUEUE_BYTES, store, &q_ctl);
   else q = xMessageBufferCreate(8 * 1024);
-  sd_try();
   // v2: the drive file is opened when the PCM first answers (no more header-only files from bench power-ups).
   if (q && mx) xTaskCreatePinnedToCore(card_task, "sdcard", 6144, nullptr, 1, nullptr, 0);
 }
@@ -163,14 +176,16 @@ void log_begin() {
 bool log_card_lock(uint32_t ms) { return mx && xSemaphoreTakeRecursive(mx, pdMS_TO_TICKS(ms)) == pdTRUE; }
 void log_card_unlock() { xSemaphoreGiveRecursive(mx); }
 String log_card_status() {
-  return "slowest card write " + String((uint32_t)slow_ms) + " ms" + (rows_dropped ? ", " + String((uint32_t)rows_dropped) + " rows lost" : String(""));
+  if (!sd_ok) return looked ? "MISSING (drive log off)" : "MISSING (still looking)";
+  // The phone page looks for "SD ok " or "SD MISSING " at the start of the status line.
+  return "ok (slowest write " + String((uint32_t)slow_ms) + " ms" + (rows_dropped ? ", " + String((uint32_t)rows_dropped) + " rows lost" : String("")) + ")";
 }
 
-// Start log: opens log_NNNN.csv. Returns the file name, or "" if no card.
+// Start log: opens log_NNNN.csv. Returns the file name, or "" if no card (the card task then looks for one right away).
 String log_clip_start() {
+  if (!sd_ok) { lost_n = 0; look_now = true; return ""; }
   Card c(1500);
-  if (!c.ok) return "";
-  if (!sd_ok && !sd_try()) return "";
+  if (!c.ok || !sd_ok) return "";
   if (clip) clip.close();
   clip_name = next_name("log");
   clip = SD.open(clip_name, FILE_WRITE);
@@ -184,6 +199,7 @@ String log_clip_start() {
 // End log: closes it and returns its name so the phone can offer to send it.
 String log_clip_stop() {
   live.clip_on = false;
+  if (!sd_ok) return "";
   // Let the last rows reach the card first (they are normally written within a few ms).
   for (uint32_t t = millis(); q && !xMessageBufferIsEmpty(q) && millis() - t < 500; ) delay(5);
   Card c(1500);
@@ -197,9 +213,13 @@ float log_clip_secs() { return live.clip_on ? (millis() - clip_t0) / 1000.0f : 0
 void log_loop() {
   if (card_event) {
     uint8_t e = card_event; card_event = 0;
-    if (e == 1) { live.clip_on = false; Serial.println("SD: the card stopped answering");
-      ble_evt("obd:SD card stopped answering, so logging is paused. PCM readings keep going. Check the card and its wires; the box looks for it again every 30 s"); }
-    else { Serial.println("SD: card found again"); ble_evt("msg:SD card found, logging again"); }
+    if (e == 2) { Serial.println("SD: card found"); ble_evt("msg:SD card found, the drive log is on"); }
+    else {
+      live.clip_on = false;
+      const char* why = e == 3 ? "No SD card found" : e == 4 ? "The SD card keeps cutting out" : "The SD card stopped answering";
+      Serial.println(String("SD: ") + why + ", drive log off");
+      ble_evt(String("obd:") + why + ", so the drive log isn't available" + (e == 4 ? " until the next start" : "") + ". PCM readings still work");
+    }
   }
   if (!sd_ok) return;
   uint32_t now = millis();
@@ -276,7 +296,8 @@ void log_fill(uint32_t unix_time, float gal, float price, float miles, float mpg
 String log_fill_rows(int max_rows) {
   String out;
   // A fill-up saved a moment ago may still be in the queue: give it half a second to reach the card.
-  for (uint32_t t = millis(); sd_ok && q && !xMessageBufferIsEmpty(q) && millis() - t < 500; ) delay(5);
+  if (!sd_ok) return out;
+  for (uint32_t t = millis(); q && !xMessageBufferIsEmpty(q) && millis() - t < 500; ) delay(5);
   Card c(1500);
   if (!c.ok || !sd_ok) return out;
   File s = SD.open("/logs/fills.csv", FILE_READ);
@@ -296,11 +317,12 @@ String log_fill_rows(int max_rows) {
   return out;
 }
 
-String log_current_name() { Card c(50); return c.ok ? cur : String(""); }
+String log_current_name() { if (!sd_ok) return ""; Card c(50); return c.ok ? cur : String(""); }
 bool log_sd_ok() { return sd_ok; }
 
 String log_list() {
   String out;
+  if (!sd_ok) return out;
   Card c(1500);
   if (!c.ok || !sd_ok) return out;
   File dir = SD.open("/logs");
@@ -312,6 +334,7 @@ String log_list() {
 }
 
 bool log_open_read(const String& name) {
+  if (!sd_ok) return false;
   Card c(1500);
   if (!c.ok || !sd_ok || name.indexOf("..") >= 0) return false;
   if (f) f.flush();
@@ -322,6 +345,7 @@ bool log_open_read(const String& name) {
 }
 
 int log_read_chunk(uint8_t* buf, int max) {
+  if (!sd_ok) return 0;
   Card c(3000);
   if (!c.ok || !rd) return 0;
   int n = rd.read(buf, max);
@@ -330,6 +354,7 @@ int log_read_chunk(uint8_t* buf, int max) {
 }
 
 bool log_delete(const String& name) {
+  if (!sd_ok) return false;
   Card c(1500);
   if (!c.ok || !sd_ok || name.indexOf("..") >= 0 || ("/logs/" + name) == cur || (live.clip_on && ("/logs/" + name) == clip_name)) return false;
   return SD.remove("/logs/" + name);
@@ -389,8 +414,9 @@ bool fuel_avg(const String& path, bool from_end, float& out) {
 }  // namespace
 
 bool log_fuel_scan(float& v_first, String& n_first, float& v_last, String& n_last, String& note) {
+  if (!sd_ok) { note = "no SD card, so there are no drive logs to read"; return false; }
   Card c(1500);
-  if (!c.ok || !sd_ok) { note = "no SD card"; return false; }
+  if (!c.ok || !sd_ok) { note = "the SD card isn't answering"; return false; }
   if (f) f.flush();
   int nums[200]; int n = 0;
   File dir = SD.open("/logs");

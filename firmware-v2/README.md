@@ -123,3 +123,16 @@ Engine health, same version: every 10 s, between 500 and 2,600 rpm and never at 
 own misfire counters (RAM 0x1508 to 0x1517, one 16-bit word per cylinder, and 0x1500 = firings checked) and adds them up
 since power-on. 10 or more on one cylinder in the last minute or two raises the amber misfire alert (8192). The IMRC
 fault timer (0x1684, 1/8 s steps, fault at 5 s) joined the 3 s memory batch. All reads, nothing is written.
+
+## v2.6 (Dec 22): the SD card is optional
+
+Includes everything in v2.5. With no card, or a card that has stopped answering, the phone is told once: "... so the
+drive log isn't available. PCM readings still work". Everything that isn't a log runs as normal.
+
+- Only the card's own task looks for a card, also at start-up, so neither the start nor the main loop waits for one.
+- A card that cuts out 3 times is left alone until the next start. Start log makes the box look again right away.
+- With no card the log list, Start log, fill-up list and "fuel from logs" answer right away instead of waiting.
+- `test bench` no longer fails without a card.
+- Needs a card: drive logs, Start log files, the shift / run / pull / fill-up lists, QuarterHorse logs. Mileage, MPG and
+  calibration don't (they are kept in the ESP32).
+- `test/sim/run.sh` also starts the logger with no card in, and with a card that keeps cutting out.

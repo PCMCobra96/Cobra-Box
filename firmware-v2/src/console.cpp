@@ -65,8 +65,8 @@ bool test_bench() {
     verdict(m > 0.85f && m < 1.15f, "G sensor reading x " + v(gv[0]) + " y " + v(gv[1]) + " z " + v(gv[2]) + " = " + v(m) + " g (1.00 expected sitting still)");
   } else if (g) verdict(false, "G sensor answers on I2C but the reading failed");
 
-  // SD card: mounted, size, write + read back + delete a small file.
-  if (!log_sd_ok()) verdict(false, "SD card not found (push the card in fully; the box keeps retrying every 30 s)");
+  // SD card (optional, only the logs need it): mounted, size, write + read back + delete a small file.
+  if (!log_sd_ok()) info("no working SD card: the drive log isn't available, everything else works without it");
   else if (!log_card_lock(1500)) verdict(false, "SD card is stuck in a slow write (" + log_card_status() + "): check the card and its wires");
   else {
     info("SD card " + String((uint32_t)(SD.cardSize() / (1024 * 1024))) + " MB, " + String((uint32_t)(SD.usedBytes() / 1024)) + " KB used");
