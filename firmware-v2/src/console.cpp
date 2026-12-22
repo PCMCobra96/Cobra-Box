@@ -51,7 +51,7 @@ bool test_bench() {
   if (a48) info("ADC1 pins: A0 " + v(r[0][0], 3) + " V (fuel sender " + v(r[0][0] * DIV_FUEL) + " V), A1 " + v(r[0][1], 3) + " V (oil " + v(r[0][1] * settings.oil_div) +
                 " V), A2 " + v(r[0][2], 3) + " V (WB tap), A3 " + v(r[0][3], 3) + " V (key-on " + v(r[0][3] * DIV_VBAT, 1) + " V; floats on laptop power)");
   if (a49) {
-    info("ADC2 pins: A0 " + v(r[1][0], 3) + " V (fuel pressure " + v(r[1][0] * DIV_SIGNAL) + " V), A1 " + v(r[1][1], 3) + " V (5 V rail " + v(r[1][1] * DIV_SIGNAL) +
+    info("ADC2 pins: A0 " + v(r[1][0], 3) + " V (" + (settings.boost ? "boost " : "fuel pressure ") + v(r[1][0] * DIV_SIGNAL) + " V), A1 " + v(r[1][1], 3) + " V (5 V rail " + v(r[1][1] * DIV_SIGNAL) +
          " V), A2 " + v(r[1][2], 3) + " V, A3 " + v(r[1][3], 3) + " V (spare)");
     float rail = r[1][1] * DIV_SIGNAL;
     if (rail > 4.5f && rail < 5.5f) verdict(true, "5 V rail " + v(rail) + " V");

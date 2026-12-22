@@ -10,7 +10,7 @@
 #include <esp_chip_info.h>
 #include <esp_heap_caps.h>
 
-static const char* FW_VERSION = "v2.3 (Dec 21 2026)";
+static const char* FW_VERSION = "v2.4 (Dec 21 2026)";
 
 // ---- clock: the phone sends "time <unix> <minutes east of UTC>" when it connects (the box has no clock) ----
 namespace { int64_t clock_base = 0; uint32_t clock_ms = 0; int clock_tz = 0; }
@@ -45,6 +45,7 @@ String status_line() {
          " | batt " + (isnan(live.vbat) ? String("--") : String(live.vbat, 1)) + " V" +
          " | fuel " + (isnan(live.fuel_v) ? String("--") : String(live.fuel_v, 2)) + " V" +
          " | oil " + (isnan(live.oil_psi) ? String("--") : String(live.oil_psi, 0)) + " psi (" + (isnan(live.oil_v) ? String("--") : String(live.oil_v, 2)) + " V)" +
+         (settings.boost ? " | boost " + (isnan(live.boost_psi) ? String("no signal") : String(live.boost_psi, 1) + " psi") : String("")) +
          " | AFR " + (isnan(live.afr) ? String("--") : String(live.afr, 1));
 }
 

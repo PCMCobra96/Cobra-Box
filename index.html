@@ -308,7 +308,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
     </div>
   </div>
   <div class="tiles">
-    <div class="card tile"><div class="lbl">Oil</div><div class="v num"><span id="oil">--</span><small>psi</small></div><div class="meter"><i id="mOil"></i></div><div class="sub" id="fpSub" style="display:none">fuel <b id="fp">--</b> psi</div></div>
+    <div class="card tile"><div class="lbl">Oil</div><div class="v num"><span id="oil">--</span><small>psi</small></div><div class="meter"><i id="mOil"></i></div><div class="sub" id="fpSub" style="display:none">fuel <b id="fp">--</b> psi</div><div class="sub" id="boSub" style="display:none">boost <b id="bo">--</b> <span id="boU">psi</span></div></div>
     <div class="card tile"><div class="lbl">Coolant</div><div class="v num"><span id="ect">--</span><small>°F</small></div><div class="meter"><i id="mEct"></i></div></div>
     <div class="card tile"><div class="lbl">Lambda</div><div class="v num" id="afr">--</div><div class="meter mid"><i id="mAfr"></i></div><div class="sub" id="afrSrc" hidden></div></div>
     <div class="card tile" onclick="show('fuel')"><div class="lbl">Fuel</div><div class="v num"><span id="gal">--</span><small>gal</small></div><div class="meter"><i id="mGal"></i></div><div class="sub"><b id="range">--</b> mi left</div></div>
@@ -485,7 +485,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
   <details class="card grp" name="setup"><summary><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M10 21h4"/></svg><span><b>Alerts</b><small>Hear and see every warning</small></span></summary><div class="gb">
     <button class="wide" onclick="testAlerts()">Test alerts</button>
     <p class="sub note">Shows every warning for 8 seconds and sounds the alarm, so you can check the volume and the box's buzzer.</p>
-    <p class="sub note"><b class="bad">Red:</b> low oil pressure, lean at full throttle, coolant over 230°F, fuel pressure dropping.</p>
+    <p class="sub note"><b class="bad">Red:</b> low oil pressure, lean at full throttle, coolant over 230°F, fuel pressure dropping, boost over your limit.</p>
     <p class="sub note"><b class="warn">Yellow:</b> running warm, lean at part throttle, fuel trims maxed, hot intake air, low fuel, charging, wideband not reading, IMRC plates not following the PCM, oil change due.</p>
   </div></details>
   <details class="card grp" name="setup"><summary><svg viewBox="0 0 24 24"><path d="M4 21v-6M4 11V3M12 21v-9M12 8V3M20 21v-4M20 13V3M1 15h6M9 8h6M17 17h6"/></svg><span><b>Calibrate gauges</b><small>Fuel sender, oil pressure, wideband</small></span></summary><div class="gb">
@@ -501,6 +501,11 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
     <p class="sub note">How the sender is wired on Board 2:</p>
     <div class="irow"><button class="toggle" id="od1" onclick="cmd('oil div 1')">Straight to the ADC</button><button class="toggle" id="od2" onclick="cmd('oil div 2')">100k / 100k divider</button></div>
     <div class="irow"><button class="toggle" onclick="cmd('oil cal reset')">Reset oil scale</button></div>
+    <h3>Boost sensor <span id="boMaxNow">--</span></h3>
+    <p class="sub">For a boosted car with a 50 psi absolute sensor on the fuel pressure input. That input then can't read fuel pressure.</p>
+    <div class="irow"><button class="toggle" id="bsOff" onclick="cmd('boost off')">Fuel pressure</button><button class="toggle" id="bsOn" onclick="cmd('boost on')">Boost sensor</button></div>
+    <div class="irow"><input id="boMax" type="number" inputmode="decimal" placeholder="Warn over psi, 0 = off"><button class="toggle" onclick="boostMax()">Set</button></div>
+    <div class="irow"><button class="toggle" onclick="cmd('boost zero')">Zero it (engine off)</button></div>
     <h3>Wideband transfer</h3>
     <div class="irow"><input id="wbs" placeholder="slope 0.1621"><input id="wbo" placeholder="offset 0.499"></div>
     <div class="irow"><button onclick="saveWb()">Save</button></div>
@@ -590,7 +595,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 <script>
 // Self-update: a plain refresh is enough. version.json is fetched fresh (never cached); if it names a
 // newer version than this copy, the page reloads itself at ?v=<new>, which the phone has never cached.
-const APP_V=40;
+const APP_V=41;
 (function(){
   try{
     const q=new URLSearchParams(location.search), seen=+q.get('v')||0;
@@ -765,6 +770,7 @@ function fuelFromLogs(){ const f=parseFloat(val('fuelNowIn')); if(!(f>=0&&f<=1))
 function saveNum(id,c,lo,hi,whole){ const t=String(val(id)).trim(), v=Number(t); if(!t||!isFinite(v)||v<lo||v>hi||(whole&&!Number.isInteger(v))){ toast(`Type a number from ${lo} to ${hi}`); return; } cmd(c+' '+v); }
 function saveWb(){ const a=Number(String(val('wbs')).trim()), b=Number(String(val('wbo')).trim());
   if(!String(val('wbs')).trim()||!String(val('wbo')).trim()||!isFinite(a)||!isFinite(b)||a<=0||a>1){ toast('Type both numbers, like 0.1621 and 0.499'); return; } cmd('wb '+a+' '+b); }
+function boostMax(){ const p=parseFloat(val('boMax')); if(!(p>=0&&p<=35)){ toast('Type 0 to 35 psi'); return; } cmd('boost max '+p); }
 function oilCal(){ const p=parseFloat(val('oilIn')); if(!(p>=0&&p<=150)){ toast('Type what the oil gauge reads, like 45'); return; } cmd('oil cal '+p); }
 function cmd(t){
   if(!cCmd){toast('Not connected: tap Connect at the top first'); if(tapBtn&&performance.now()-tapAt<1500){ ackBtn=tapBtn; btnDone(false); } return Promise.resolve()}
@@ -798,7 +804,7 @@ let boxUpLast=null;
 function boxUp(d){ if(d.up==null) return;
   if(boxUpLast==null||d.up+2<boxUpLast){ connLog('box started '+d.up+' s ago ('+(RR[d.rr]||'reason '+d.rr)+')'); if(d.rr===9||d.rr===4||(d.rr>=5&&d.rr<=7)) err('The box restarted ('+(RR[d.rr]||d.rr)+')'); }
   boxUpLast=d.up; }
-const SLOW_A=['oh','om','qh','qn','as','ka','kc','od','os','of']; let slowA={};
+const SLOW_A=['oh','om','qh','qn','as','ka','kc','od','os','of','bs','bx']; let slowA={};
 const SLOW_G=['i','am','bm','lm','gs','gm','cl','rg','ts']; let slowG={i:2};
 function onLivePiece(t){ if(t[0]==='{') liveBuf=t; else if(liveBuf) liveBuf+=t; else return;
   if(liveBuf.endsWith('}')){ const s=liveBuf; liveBuf=''; onLive(s); } else if(liveBuf.length>2000) liveBuf=''; }
@@ -827,6 +833,9 @@ function onLive(txt){
     const p=Math.min(1,Math.max(0,((d.rpm||0)-3000)/(RPM_SHIFT-3000)));
     const b=$('bar'); b.style.width=(p*100)+'%'; b.style.background=p>.92?'var(--red)':p>.7?'var(--amber)':'var(--green)';
     $('afr').textContent=fmt(lam(d.afr),2); $('oil').textContent=fmt(d.oil); $('oilSV').textContent=d.ov==null?'--':Number(d.ov).toFixed(2); $('fp').textContent=fmt(d.fp); $('fpSub').style.display=d.fp==null?'none':'';
+    // Boost sensor (only sent by a box with one): boost in psi, vacuum in inHg like a dash gauge.
+    $('boSub').style.display=d.bs===1?'':'none'; $('bo').textContent=d.bo==null?'--':d.bo<0?fmt(-d.bo*2.036):fmt(d.bo,1); $('boU').textContent=d.bo<0?'inHg vacuum':'psi';
+    if(d.bs!=null){ $('bsOn').classList.toggle('lit',d.bs===1); $('bsOff').classList.toggle('lit',d.bs===0); $('boMaxNow').textContent=d.bx>0?`warns over ${d.bx} psi`:'no warning set'; }
     $('afrSrc').textContent=d.afr==null?'':['box tap','from the PCM','from the QuarterHorse'][d.as||0]||'';
     meter('mOil',d.oil/80,d.oil<8&&d.rpm>350?'bad':'good'); meter('mEct',(d.ect-100)/160,d.ect>230?'bad':d.ect>220?'warn':d.ect<160?'cold':'good'); meter('mAfr',(lam(d.afr)-.7)/.6,'dot');
     $('spk').textContent=fmt(d.spk,1); $('ect').textContent=fmt(d.ect); $('iat').textContent=fmt(d.iat);
@@ -907,7 +916,8 @@ function onImrc(d){
 const RED={1:['LEAN AT FULL THROTTLE','Lift off the throttle now.','afr'],
   2:['LOW OIL PRESSURE','Pull over and shut the engine off.','oil'],
   4:['ENGINE OVERHEATING','Coolant over 230°F. Ease off, pull over, and let it cool.','ect'],
-  1024:['FUEL PRESSURE DROPPING','Lift off the throttle. The pump or feed is not keeping up.','fp']};
+  1024:['FUEL PRESSURE DROPPING','Lift off the throttle. The pump or feed is not keeping up.','fp'],
+  8192:['BOOST TOO HIGH','Lift off the throttle now.','bo']};
 const AMBER={8:'Charging voltage off',16:'Running warm: coolant over 220°F',32:'Lean at part throttle',64:'Fuel trims maxed lean: check for a vacuum leak or weak pump',
   128:'Hot intake air: power is down',256:'Fuel low',512:'Wideband not reading',2048:'IMRC plates not following the PCM',4096:'Oil change due'};
 let alAcked=0, alHidden=0, alNow=0, beepT=null, actx=null, lastA={};
@@ -916,14 +926,14 @@ function onAlerts(al){
   const red=Object.keys(RED).map(Number).filter(b=>al&b&&!(alAcked&b));
   const amb=Object.keys(AMBER).map(Number).filter(b=>al&b&&!(alHidden&b));
   if(red.length){ const [t,doit,k]=RED[red[0]]; $('wTitle').textContent=t; $('wDo').textContent=doit;
-    const v=lastA[k]; $('wVal').textContent=v==null?'':k==='afr'?fmt(lam(v),2)+' λ':k==='oil'||k==='fp'?fmt(v)+' psi':fmt(v)+'°F';
+    const v=lastA[k]; $('wVal').textContent=v==null?'':k==='afr'?fmt(lam(v),2)+' λ':k==='oil'||k==='fp'||k==='bo'?fmt(v)+' psi':fmt(v)+'°F';
     $('warnOver').classList.add('show'); if(!beepT){ beep(); beepT=setInterval(beep,1000); } }
   else { $('warnOver').classList.remove('show'); clearInterval(beepT); beepT=null; }
   // Banner: acked red warnings stay listed in red; yellow ones in amber
   const redLeft=Object.keys(RED).map(Number).filter(b=>al&b&&(alAcked&b)).map(b=>RED[b][0]);
   const a=$('alert'), msgs=redLeft.length?redLeft:amb.map(b=>AMBER[b]);
   a.style.display=msgs.length?'block':'none'; a.textContent=msgs.join(' · '); a.className=redLeft.length?'':'amber';
-  $('oil').className=al&2?'bad':''; $('fp').className=al&1024?'bad':''; $('afr').classList.toggle('bad',!!(al&1)); $('afr').classList.toggle('warn',!!(al&32)&&!(al&1));
+  $('oil').className=al&2?'bad':''; $('fp').className=al&1024?'bad':''; $('bo').className=al&8192?'bad':''; $('afr').classList.toggle('bad',!!(al&1)); $('afr').classList.toggle('warn',!!(al&32)&&!(al&1));
 }
 const RED_MASK=Object.keys(RED).reduce((m,b)=>m|b,0);
 function ackWarn(){ alAcked|=alNow&RED_MASK; onAlerts(alNow); }
@@ -1087,7 +1097,7 @@ function clSmall(c,x,y,r,lo,hi,val,lblLo,lblHi,icon,redLo,redHi){
   clNeedle(c,x,y,r,A(v),0.88,0.24); clGlass(c,x,y,r);
 }
 // Warning lamps in the bar under the gauges.
-const LAMPS=[[2,'OIL','#ff2a2a'],[4|16,'TEMP','#ff2a2a'],[1|32|64,'LEAN','#ff2a2a'],[1024,'FUEL PSI','#ff2a2a'],[2048,'IMRC','#ffb000'],[256,'LOW FUEL','#ffb000'],[4096,'OIL CHG','#ffb000'],[8,'CHARGE','#ff2a2a'],[512,'WB','#ffb000']];
+const LAMPS=[[2,'OIL','#ff2a2a'],[4|16,'TEMP','#ff2a2a'],[1|32|64,'LEAN','#ff2a2a'],[1024,'FUEL PSI','#ff2a2a'],[8192,'BOOST','#ff2a2a'],[2048,'IMRC','#ffb000'],[256,'LOW FUEL','#ffb000'],[4096,'OIL CHG','#ffb000'],[8,'CHARGE','#ff2a2a'],[512,'WB','#ffb000']];
 let clLast=0;
 function clDraw(now){
   requestAnimationFrame(clDraw);
