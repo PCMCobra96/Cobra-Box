@@ -577,7 +577,7 @@ static void sync_link() {
   if (ph != PH_OFF) ph = PH_FIND;
   next_find_ms = millis() + 300; find_gap = 2000; find_fails = 0;
   olog(on_usb ? "OBD: USB OBD adapter plugged in (" + usb_obd_name() + "): the box reads the PCM through it now"
-              : String("OBD: USB OBD adapter unplugged: back to the OBD board"));
+              : String("OBD: the USB OBD adapter dropped off the jack (unplugged, or the ESP32's USB-C power lead came out)"));
 }
 
 // ================================================================ public
@@ -605,8 +605,9 @@ void obd_loop() {
       if (find_fails == 1 || find_fails % 10 == 0)
         olog(on_usb ? "OBD: the USB OBD adapter isn't answering (try " + String(find_fails) + "). It runs on the car's power: "
                       "it must be in the car's OBD port with the key on"
-                    : "OBD: adapter not answering at any baud rate (try " + String(find_fails) + "). The OBD board needs the car's 12 V; "
-                      "check TX/RX wires (GPIO17 -> board RX, GPIO18 <- board TX) and ground");
+                    : "OBD: no OBD adapter found (try " + String(find_fails) + "). Nothing the box can read is on the USB jack: "
+                      "plug the OBDLink's USB into the box's USB-A jack (OBDLink in the car's OBD port, key on), and check "
+                      "that the ESP32's USB-C power lead is in");
       find_gap = min<uint32_t>(find_gap * 2, 30000);
       next_find_ms = millis() + find_gap;
     }
@@ -752,8 +753,9 @@ bool obd_test(const String& which) {
     t_fail++;
     test_say(on_usb ? "FAIL adapter: the OBD adapter on the USB jack doesn't answer ATI at any baud rate. It runs on the car's power: "
                       "it must be in the car's OBD port with the key on. Nothing else can be tested."
-                    : "FAIL adapter: no answer to ATI at any baud rate. The OBD board needs 12 V from the car (row 28 -> board VBAT) "
-                      "and the serial wires: GPIO17 -> board RX, GPIO18 <- board TX, ground. Nothing else can be tested.");
+                    : "FAIL adapter: no OBD adapter found. Nothing the box can read is on the USB jack: plug the OBDLink's USB "
+                      "into the box's USB-A jack (OBDLink in the car's port, key on) and check that the ESP32's USB-C power "
+                      "lead is in. No serial OBD board answered on GPIO17/18 either. Nothing else can be tested.");
     test_say("RESULT: 0 passed, 1 failed");
     ph = PH_FIND; next_find_ms = millis() + 2000;
     return false;

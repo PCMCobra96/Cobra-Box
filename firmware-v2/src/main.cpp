@@ -1,4 +1,4 @@
-// Cobra Box firmware v2 (Dec 19 2026): ESP32-S3 DevKitC-1 N8R8 under the dash.
+// Cobra Box firmware v2 (Dec 19 2026, v2.3 Dec 21): ESP32-S3 DevKitC-1 N8R8 under the dash.
 // Reads the PCM over OBD-II (never writes to it) and from the QuarterHorse over USB, reads the fuel, oil and
 // battery inputs, logs every drive to microSD and talks to the phone page over Bluetooth LE.
 // Rewritten from scratch: the parts that talk to hardware (OBD, USB, Bluetooth, sensors, console) are new; the
@@ -10,7 +10,7 @@
 #include <esp_chip_info.h>
 #include <esp_heap_caps.h>
 
-static const char* FW_VERSION = "v2.2b (Dec 19 2026)";
+static const char* FW_VERSION = "v2.3 (Dec 21 2026)";
 
 // ---- clock: the phone sends "time <unix> <minutes east of UTC>" when it connects (the box has no clock) ----
 namespace { int64_t clock_base = 0; uint32_t clock_ms = 0; int clock_tz = 0; }

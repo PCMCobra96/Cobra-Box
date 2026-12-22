@@ -517,8 +517,21 @@ void qh_loop() {
   }
   if (hub_errs != errs_told && !dev && (!told_ms || millis() - told_ms >= 30000)) {
     errs_told = hub_errs; told_ms = millis();
+    // v2.3: on this DevKit the usual cause is no power on the ESP32's USB-C (its hub chip shares pins 19/20 with the jack).
     ble_evt("obd:USB: something is plugged into the jack, but the box can't read it (" + String(errs_told) +
-            " failed reads). The jack's two data wires are swapped or broken, or its red wire isn't on 5 V");
+            " failed reads). Most likely the ESP32's USB-C has no power: plug in the USB-C power lead. "
+            "If it is in: check the jack's wires (D- on pin 19, D+ on pin 20, VBUS on 5 V)");
+  }
+  // v2.3: the same device dropping off and coming back again and again = the laptop is in the ESP32's USB-C. The
+  // board's hub passes the jack's device to the laptop too, and the two hosts keep knocking it off.
+  static uint32_t win_ms = 0, win_n = 0, flap_ms = 0;
+  if (millis() - win_ms >= 20000) { win_ms = millis(); win_n = n_new; }
+  else if (n_new - win_n >= 4 && (!flap_ms || millis() - flap_ms >= 60000)) {
+    flap_ms = millis();
+    ble_evt("obd:USB: the device on the jack keeps dropping off and coming back (" + String((unsigned)(n_new - win_n)) +
+            " times in 20 s). Is the laptop plugged into the ESP32's USB-C? It grabs the device too: unplug it and "
+            "put the USB-C power lead back in");
+    win_ms = millis(); win_n = n_new;
   }
   if (!q_samples) return;
   Sample s;

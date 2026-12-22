@@ -271,7 +271,7 @@ int main(int argc, char** argv) {
   printf("5. OBD board unpowered (bench, laptop power only) for 60 s\n");
   fresh(); A.powered = false; obd_begin(); run_for(60000);
   printf("  find attempts (console lines): %d, phone lines: %d\n", count_console("OBD find: 9600"), (int)phone.size());
-  check(phone_has("not answering at any baud"), "phone told the adapter isn't answering");
+  check(phone_has("no OBD adapter found"), "phone told the adapter isn't answering");
   check(phone.size() <= 2, "not repeated every attempt");
   A.powered = true; run_for(40000);
   check(live.obd_hz > 10, "found within 40 s once powered");
@@ -362,7 +362,7 @@ int main(int argc, char** argv) {
   check(phone_has("plugged in (OBDLink EX)"), "phone told about the switch");
   sim_usb = false; run_for(15000);
   check(live.obd_hz > 10 && box_baud == 115200, "back on the OBD board and reading");
-  check(phone_has("unplugged: back to the OBD board"), "phone told about the switch back");
+  check(phone_has("dropped off the jack"), "phone told about the switch back");
 
   printf("16. USB adapter plugged in but the car is off (adapter unpowered)\n");
   fresh(); sim_usb = true; A.obdlink = true; A.def_baud = A.baud = 115200; A.powered = false; obd_begin(); run_for(30000);

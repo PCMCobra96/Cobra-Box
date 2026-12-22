@@ -82,3 +82,18 @@ single USB-C, and GPIO19/20 are wired to one of its downstream ports, so the jac
 (Windows logged "Device Descriptor Request Failed" under that hub). The first v2.2 build's "no Bluetooth" option
 (2) crash-looped in NimBLE at boot; it is removed in v2.2b, and the options now live under NVS key "opt2" so the
 value 3 that build saved is ignored.
+
+## v2.3 (Dec 21): messages that match how the box is built now
+
+Dec 20 results: the jack's D- had been on a ground pin (fixed), the first screw-terminal jack was bad inside
+(replaced), and then the last fault: the DevKit's CH334 hub on GPIO19/20 spoils the jack's data lines unless the
+board's USB-C has power. A power-only lead (5 V and ground, no data wires) from the box's 5 V rail into that USB-C
+fixes it: PCM 30 readings a second, car test 14 of 14. The laptop in that USB-C powers the hub too, but Windows then
+grabs the jack's device through the hub and the two hosts keep knocking it off. The SparkFun OBD board is out.
+
+- "can't read it" now says the likely cause first: no power on the ESP32's USB-C (the power lead).
+- New: if the device on the jack drops off and comes back 4 or more times in 20 s, the phone is told the laptop
+  is probably in the ESP32's USB-C (at most once a minute).
+- No adapter found: the phone is told to plug the OBDLink into the USB-A jack and check the USB-C power lead,
+  instead of the old OBD board text. The box still looks for a serial OBD board on GPIO17/18.
+- The car test's "no adapter" fail says the same.
