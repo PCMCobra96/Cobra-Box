@@ -1,16 +1,17 @@
-// Cobra Box firmware v2 (Dec 19 2026, v2.3 Dec 21): ESP32-S3 DevKitC-1 N8R8 under the dash.
+// Cobra Box firmware v2 (Dec 19 2026, v2.4 Dec 22): ESP32-S3 DevKitC-1 N8R8 under the dash.
 // Reads the PCM over OBD-II (never writes to it) and from the QuarterHorse over USB, reads the fuel, oil and
 // battery inputs, logs every drive to microSD and talks to the phone page over Bluetooth LE.
 // Rewritten from scratch: the parts that talk to hardware (OBD, USB, Bluetooth, sensors, console) are new; the
 // phone protocol and the feature math (fuel, mpg, timers, shift and launch scores, alerts) are kept as they were
 // so the page (app v36) and the saved settings keep working.
 #include "box.h"
+#include <Wire.h>
 #include <esp_task_wdt.h>
 #include <esp_system.h>
 #include <esp_chip_info.h>
 #include <esp_heap_caps.h>
 
-static const char* FW_VERSION = "v2.3 (Dec 21 2026)";
+static const char* FW_VERSION = "v2.4 (Dec 22 2026)";
 
 // ---- clock: the phone sends "time <unix> <minutes east of UTC>" when it connects (the box has no clock) ----
 namespace { int64_t clock_base = 0; uint32_t clock_ms = 0; int clock_tz = 0; }
@@ -34,10 +35,52 @@ const char* reset_reason_text(esp_reset_reason_t r) {
   }
 }
 
+// ---- hold-up watch (v2.4). The main loop has to come around every few ms or the PCM readings slow down: one PCM
+// answer needs two passes. Each part is timed; the longest one of the last 10 s is in the status line, and the phone
+// is told which part it was when passes keep taking over 150 ms.
+namespace {
+const char* slow_part = ""; uint32_t slow_part_ms = 0, held = 0, last_max = 0; const char* last_part = "";
+uint32_t watch_ms = 0, watch_told = 0;
+template <class F> uint32_t timed(const char* name, F fn) {
+  uint32_t t = millis(); fn(); t = millis() - t;
+  if (t > slow_part_ms) { slow_part_ms = t; slow_part = name; }
+  if (t > 150) held++;
+  return t;
+}
+void watch_window() {
+  uint32_t now = millis();
+  if (now - watch_ms < 10000) return;
+  watch_ms = now; last_max = slow_part_ms; last_part = slow_part;
+  // Commands and self-tests (Bluetooth, console) may take a second or two now and then: only repeats count.
+  if (held >= 5 && (!watch_told || now - watch_told > 60000)) {
+    watch_told = now;
+    ble_evt("obd:The box itself is being held up by the " + String(last_part) + " (" + String(last_max) + " ms at a time, " + String(held) + " times in 10 s). That slows the PCM readings");
+  }
+  slow_part_ms = 0; held = 0; slow_part = "";
+}
+// The sensor boards share one I2C bus. A loose Qwiic cable can jam it, and then every read waits 50 ms or more. Three slow
+// passes in a row: leave the sensors alone for 3 s, restart the bus, try again.
+uint32_t i2c_hold = 0; int i2c_slow = 0;
+void sensors_loop() {
+  if (i2c_hold) {
+    if ((int32_t)(millis() - i2c_hold) < 0) return;
+    i2c_hold = 0; Wire.end(); Wire.begin(PIN_SDA, PIN_SCL);
+  }
+  uint32_t t = timed("sensor boards (I2C)", [] { analog_loop(); imu_loop(); });
+  if (t < 45) { i2c_slow = 0; return; }
+  if (++i2c_slow < 3) return;
+  i2c_slow = 0; i2c_hold = millis() + 3000; if (!i2c_hold) i2c_hold = 1;
+  static uint32_t told = 0;
+  if (!told || millis() - told > 60000) { told = millis(); ble_evt("obd:The sensor boards (oil, fuel, G) aren't answering in time: check the Qwiic cables. The PCM readings keep going"); }
+}
+}  // namespace
+
 // One-line health check: boot, every 10 s on the USB serial monitor, and the phone's "status" command.
 String status_line() {
   return String("SD ") + (log_sd_ok() ? "ok" : "MISSING") +
          " | ADC1 " + (analog_ok() ? "ok" : "MISSING") + " | ADC2 " + (analog2_ok() ? "ok" : "MISSING") +
+         " | slowest pass " + String(last_max) + " ms" + (last_max > 20 ? " (" + String(last_part) + ")" : String("")) +
+         " | " + log_card_status() +
          " | G " + (imu_ok() ? (imu_ready() ? "ok" : "learning") : "MISSING") +
          " | OBD " + obd_status() +
          " | QH " + qh_status() +
@@ -76,16 +119,14 @@ void setup() {
 
 void loop() {
   esp_task_wdt_reset();
-  obd_loop();
-  qh_loop();
-  analog_loop();
-  imu_loop();
-  calc_loop();
-  perf_loop();
-  buzzer_loop();
-  log_loop();
-  ble_loop();
-  console_loop();
+  timed("OBD link", obd_loop);
+  timed("USB jack", qh_loop);
+  sensors_loop();
+  timed("trip and fuel math", [] { calc_loop(); perf_loop(); buzzer_loop(); });
+  timed("SD card", log_loop);
+  timed("Bluetooth", ble_loop);
+  timed("console", console_loop);
+  watch_window();
   static uint32_t last_status = 0;
   if (millis() - last_status > 10000) { last_status = millis(); Serial.println(status_line()); }
 }

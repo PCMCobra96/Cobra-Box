@@ -266,6 +266,8 @@ int  log_read_chunk(uint8_t* buf, int max);  // 0 = finished
 bool log_delete(const String& name);
 String log_current_name();
 bool log_sd_ok();
+bool log_card_lock(uint32_t ms); void log_card_unlock();   // hold the card (its own task writes the logs)
+String log_card_status();                // slowest card write, rows lost
 bool analog_ok();
 bool analog2_ok();
 String status_line();                    // one-line health summary (boot, every 10 s on serial, phone "status")

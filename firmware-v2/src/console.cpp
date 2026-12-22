@@ -67,6 +67,7 @@ bool test_bench() {
 
   // SD card: mounted, size, write + read back + delete a small file.
   if (!log_sd_ok()) verdict(false, "SD card not found (push the card in fully; the box keeps retrying every 30 s)");
+  else if (!log_card_lock(1500)) verdict(false, "SD card is stuck in a slow write (" + log_card_status() + "): check the card and its wires");
   else {
     info("SD card " + String((uint32_t)(SD.cardSize() / (1024 * 1024))) + " MB, " + String((uint32_t)(SD.usedBytes() / 1024)) + " KB used");
     const char* p = "/logs/selftest.txt";
@@ -74,7 +75,9 @@ bool test_bench() {
     File f = SD.open(p, FILE_WRITE); bool wok = f && f.print(w) == w.length(); if (f) f.close();
     String back; f = SD.open(p, FILE_READ); if (f) { back = f.readString(); f.close(); }
     SD.remove(p);
+    log_card_unlock();
     verdict(wok && back == w, "SD card write + read back" + String(wok && back == w ? "" : ": failed"));
+    info("SD card: " + log_card_status());
   }
 
   // USB jack (QuarterHorse port): what the USB host has seen.

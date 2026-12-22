@@ -553,6 +553,13 @@ void report_window() {
   if (!pcm_talking()) pcm_talking_said = false;
   if (pcm_talking()) {
     if (!pcm_talking_said) { pcm_talking_said = true; pcm_silent_said = false; olog("OBD: PCM answering, " + String(live.obd_hz) + " readings a second"); }
+    // v2.4: answers are coming, but far too few. Say whether the adapter was late (timeouts) or the box was.
+    static int slow_run = 0;
+    uint32_t sent = 0; for (int i = 0; i < RS_N; i++) sent += res_last[i];
+    slow_run = res_last[RS_OK] < 60 ? slow_run + 1 : 0;       // normal is 200-350 in 10 s, setup commands included
+    if (slow_run == 2 || (slow_run > 2 && slow_run % 6 == 0))
+      olog("OBD: PCM readings are slow: " + String(res_last[RS_OK]) + " answers in the last 10 s, " + String(res_last[RS_TIMEOUT]) + " timeouts, " +
+           String(res_last[RS_NODATA]) + " NO DATA" + (res_last[RS_TIMEOUT] + res_last[RS_NODATA] + faults > sent / 5 ? "" : ". The adapter answers fine; the box is asking too slowly"));
     if (faults) olog_rl("OBD: " + String(faults) + " bus errors in the last 10 s while the PCM answers (loose pin or wire on OBD pin 2 / 10?)");
   } else if (found) {
     if (faults) {
