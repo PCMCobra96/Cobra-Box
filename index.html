@@ -94,6 +94,8 @@ body.runopen>.top,body.runopen>section,body.runopen>nav,body.runopen>.music,body
 .tip{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--card2);font-size:15px}
 .kv{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin-top:10px;font-size:15px}
 .kv span:nth-child(odd){color:var(--quiet)} .kv span:nth-child(even){text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.anaH{margin:20px 0 4px;font-size:16px} .anaF{display:flex;gap:10px;margin-top:12px} .anaF i{flex:none;width:10px;height:10px;border-radius:50%;margin-top:6px}
+.anaSvg{width:100%;height:auto;margin-top:10px} .anaSvg text{fill:var(--quiet);stroke:none;font-size:11px} #anaLb,#anaSel{width:100%;min-height:48px;font:inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:0 12px} #anaCard p.sub{margin:8px 0 0}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:15px}
 td,th{padding:9px 4px;border-bottom:1px solid var(--line);text-align:left} th{color:var(--quiet);font-weight:600;font-size:12px}
 
@@ -469,6 +471,12 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
     <table><thead><tr><th>File</th><th>Size</th><th></th></tr></thead><tbody id="files"><tr><td colspan=3 class="sub">Connect to see logs</td></tr></tbody></table>
     <div class="prog" id="prog"><div></div></div>
   </div>
+  <div class="card" id="anaCard"><div class="lbl">Log report and virtual dyno</div>
+    <div class="irow"><button id="anaLast" onclick="lastLog&&getFile(lastLog,0,'prog',true)" disabled>Analyze last log</button><button onclick="$('anaPick').click()">Open a saved log</button></div>
+    <input id="anaPick" type="file" accept=".csv,text/csv" hidden>
+    <div class="irow"><label class="sub">Car + driver, lb<input id="anaLb" type="number" inputmode="numeric" min="1500" max="8000"></label></div>
+    <div id="anaOut" aria-live="polite"></div>
+  </div>
   <div class="card"><div class="lbl">Getting logs to your computer</div>
     <p class="sub" style="margin:8px 0 0">Tap Send, then <b>Save to Files</b> and pick the <b>iCloud Drive › Cobra Logs</b> folder. With iCloud for Windows installed on your PC, that folder shows up in File Explorer, ready to open in the tuner software or Excel.</p></div>
 </section>
@@ -587,10 +595,11 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 </div>
 <div id="sl"><i id="slL"></i><i id="slR"></i></div><div id="slFlash"></div>
 
+<script src="analyzer.js?v=46"></script>
 <script>
 // Self-update: a plain refresh is enough. version.json is fetched fresh (never cached); if it names a
 // newer version than this copy, the page reloads itself at ?v=<new>, which the phone has never cached.
-const APP_V=40;
+const APP_V=46;
 (function(){
   try{
     const q=new URLSearchParams(location.search), seen=+q.get('v')||0;
@@ -1491,14 +1500,14 @@ function onEvt(t){
   if(!/^(obd:|fill_row:)/.test(t)){ clearTimeout(ackT); btnDone(!t.startsWith('err:')); }
   if(t.startsWith('obd:')){ err(t.slice(4)); return; }   // the box's OBD link log, so problems can be read in the car
   if(t.startsWith('log_on:')){ setLog(true,0); toast('Logging to '+t.slice(7)); }
-  else if(t.startsWith('log_off:')){ lastLog=t.slice(8); $('sendLast').disabled=false;
+  else if(t.startsWith('log_off:')){ lastLog=t.slice(8); $('sendLast').disabled=$('anaLast').disabled=false;
     $('logSheetTxt').textContent=lastLog+' · '+Math.floor(logSecs/60)+' min '+Math.floor(logSecs%60)+' s'; setLog(false,0); $('logSheet').classList.add('show'); }
   else if(t.startsWith('list:')){
     const rows=t.slice(5).split(';').filter(Boolean).map(x=>x.split(','))
       .sort((a,b)=>{const p=n=>n.startsWith('log_')?0:n.startsWith('drive_')?1:2; return p(a[0])-p(b[0])||b[0].localeCompare(a[0])});
-    $('files').innerHTML=rows.map(([n,b])=>`<tr><td>${n}</td><td>${(b/1024).toFixed(0)} KB</td><td style="text-align:right"><button style="min-height:44px" onclick="getFile('${n}',${b},'prog')">Send</button></td></tr>`).join('')||'<tr><td colspan=3 class="sub">No logs yet</td></tr>';
+    $('files').innerHTML=rows.map(([n,b])=>`<tr><td>${n}</td><td>${(b/1024).toFixed(0)} KB</td><td style="text-align:right"><button style="min-height:44px" onclick="getFile('${n}',${b},'prog')">Send</button>${/^(log|drive)_.*csv$/.test(n)?` <button style="min-height:44px" onclick="getFile('${n}',${b},'prog',true)">Report</button>`:''}</td></tr>`).join('')||'<tr><td colspan=3 class="sub">No logs yet</td></tr>';
   }else if(t.startsWith('file_end:')){
-    if(file){ const blob=new Blob(file.parts,{type:file.name.endsWith('.csv')?'text/csv':'application/octet-stream'}); $(file.bar).style.display='none'; saveBlob(blob,file.name); file=null; hideSheet(); }
+    if(file){ const blob=new Blob(file.parts,{type:file.name.endsWith('.csv')?'text/csv':'application/octet-stream'}); $(file.bar).style.display='none'; const fl=file; file=null; hideSheet(); if(fl.ana) blob.text().then(x=>showReport(x,fl.name)); else saveBlob(blob,fl.name); }
   }else if(t.startsWith('fill_row:')){ if(!fillCollect){ fillRows=[]; fillCollect=true; } fillRows.push(t.slice(9)); }
   else if(t.startsWith('fills_end:')){ if(!fillCollect) fillRows=[]; fillCollect=false; renderFills(t.slice(10)); }
   else if(t.startsWith('dtc:')) showDtc(t.slice(4));
@@ -1506,7 +1515,7 @@ function onEvt(t){
   else if(t.startsWith('msg:')) toast(t.slice(4));
   else if(t.startsWith('err:')) err('Box could not: '+t.slice(4));
 }
-function getFile(name,bytes,bar){ file={name,bytes,got:0,parts:[],bar}; $(bar).style.display='block'; $(bar).firstElementChild.style.width='3%'; cmd('get '+name); }
+function getFile(name,bytes,bar,ana){ file={name,bytes,got:0,parts:[],bar,ana:!!ana}; $(bar).style.display='block'; $(bar).firstElementChild.style.width='3%'; cmd('get '+name); }
 function onChunk(dv){
   if(!file) return; const b=new Uint8Array(dv.buffer.slice(dv.byteOffset,dv.byteOffset+dv.byteLength));
   file.parts.push(b); file.got+=b.length;
@@ -1516,6 +1525,44 @@ async function saveBlob(blob,name){
   const f=new File([blob],name,{type:'text/csv'});
   if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:name});return}catch(e){if(e.name==='AbortError')return}}
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+
+/* Log report + virtual dyno (the math is in analyzer.js, shared with the tuner app) */
+$('anaLb').value=localStorage.getItem('anaLb')||CobraLog.CAR.weight_lb;
+$('anaLb').onchange=()=>{ localStorage.setItem('anaLb',val('anaLb')); if(anaCur) showReport(anaCur.text,anaCur.name); };
+$('anaPick').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) f.text().then(x=>showReport(x,f.name)); };
+var anaCur=null, anaRep=null;
+const escH=s=>String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+function anaBase(){ try{ return JSON.parse(localStorage.getItem('dynoBase')||'null'); }catch(_){ return null; } }
+function showReport(text,name){
+  const o=$('anaOut'); let r;
+  try{ const lb=+val('anaLb'); r=CobraLog.analyze(text,{weight_lb:lb>=1500&&lb<=8000?lb:CobraLog.CAR.weight_lb}); }
+  catch(e){ o.innerHTML='<p class="sub">'+escH(e.message)+'</p>'; return; }
+  anaCur={text,name}; anaRep=r;
+  const C={bad:'var(--red)',warn:'var(--amber)',info:'var(--blue)',good:'var(--green)'}, pc=v=>v===v?(v>0?'+':'')+v.toFixed(1)+'%':'';
+  let h='<h3 class="anaH">'+escH(name)+' · '+CobraLog.clock(r.secs)+'</h3>'+r.findings.map(f=>'<div class="anaF"><i style="background:'+C[f.level]+'"></i><div><b>'+escH(f.title)+'</b><div class="sub">'+escH(f.text)+'</div></div></div>').join('');
+  if(!r.knock.logged) h+='<p class="sub">Knock is not in this log. It needs box firmware 2.5 or newer.</p>';
+  h+='<h3 class="anaH">Virtual dyno</h3>';
+  if(r.dyno.pulls.length){
+    h+=(r.dyno.pulls.length>1?'<div class="irow"><select id="anaSel" onchange="drawDyno()" aria-label="Pull">'+r.dyno.pulls.map((p,i)=>'<option value="'+i+'">'+CobraLog.clock(p.t)+' · gear '+p.gear+' · '+Math.round(p.hp.hp)+' hp</option>').join('')+'</select></div>':'')+'<div class="irow"><button onclick="keepBase()">Keep as "before"</button></div><div id="anaDyno"></div>';
+  } else h+='<p class="sub">No usable pull. Hold full throttle in 3rd from about 2,500 RPM to redline, on a closed course.'+(r.dyno.skipped.length?' Skipped: '+[...new Set(r.dyno.skipped.map(s=>s.why))].join(', ')+'.':'')+'</p>';
+  const m=(r.trims.maf||[]).filter(b=>b.trim===b.trim);
+  if(m.length) h+='<h3 class="anaH">Fuel trim by airflow</h3><table><thead><tr><th>g/s</th><th>Bank 1</th><th>Bank 2</th><th>Both</th></tr></thead><tbody>'+m.map(b=>'<tr><td>'+b.lo+'-'+b.hi+'</td><td>'+pc(b.b1)+'</td><td>'+pc(b.b2)+'</td><td><b>'+pc(b.trim)+'</b></td></tr>').join('')+'</tbody></table>';
+  o.innerHTML=h; if(r.dyno.pulls.length) drawDyno();
+}
+function curPull(){ const s=$('anaSel'); return anaRep.dyno.pulls[s?+s.value:0]; }
+function keepBase(){ const p=curPull(); try{ localStorage.setItem('dynoBase',JSON.stringify({name:anaCur.name,t:p.t,gear:p.gear,pts:p.pts,lb:+val('anaLb')})); toast('Saved. Open the "after" log to compare'); }catch(_){ toast('Could not save it on this phone'); } drawDyno(); }
+function drawDyno(){
+  const p=curPull(), b0=anaBase(), b=b0&&!(b0.name===anaCur.name&&b0.t===p.t)?b0:null, W=340,H=200,L=34,B=22;
+  const all=p.pts.concat(b?b.pts:[]), x0=Math.min(...all.map(q=>q.rpm)), x1=Math.max(...all.map(q=>q.rpm)), top=Math.ceil(Math.max(...all.map(q=>Math.max(q.hp,q.tq)))/50)*50;
+  const X=r=>L+(W-L-6)*(r-x0)/(x1-x0), Y=v=>H-B-(H-B-8)*Math.max(0,v)/top, line=(pts,f,c,d)=>'<polyline fill="none" stroke="'+c+'" stroke-width="2.5"'+(d?' stroke-dasharray="5 4" opacity=".75"':'')+' points="'+pts.map(q=>X(q.rpm).toFixed(1)+','+Y(q[f]).toFixed(1)).join(' ')+'"/>';
+  let g=''; for(let v=0;v<=top;v+=100) g+='<line x1="'+L+'" x2="'+(W-6)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="var(--line)" stroke-width="1"/><text x="'+(L-5)+'" y="'+(Y(v)+4)+'" text-anchor="end">'+v+'</text>';
+  for(let r=Math.ceil(x0/1000)*1000;r<=x1;r+=1000) g+='<text x="'+X(r)+'" y="'+(H-5)+'" text-anchor="middle">'+r/1000+'k</text>';
+  const d=b?CobraLog.compare(b,p):null, sg=v=>(v>0?'+':'')+v.toFixed(0);
+  $('anaDyno').innerHTML='<div class="g2" style="margin-top:12px"><div><div class="lbl" style="color:var(--blue)">Wheel hp</div><span class="num" style="font-size:32px">'+Math.round(p.hp.hp)+'</span> <span class="sub">at '+p.hp.rpm+'</span></div><div><div class="lbl" style="color:var(--amber)">Wheel lb-ft</div><span class="num" style="font-size:32px">'+Math.round(p.tq.tq)+'</span> <span class="sub">at '+p.tq.rpm+'</span></div></div>'
+   +'<svg class="anaSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Horsepower and torque by RPM">'+g+(b?line(b.pts,'hp','var(--blue)',1)+line(b.pts,'tq','var(--amber)',1):'')+line(p.pts,'hp','var(--blue)')+line(p.pts,'tq','var(--amber)')+'</svg>'
+   +(b?'<p class="sub">Dashed: '+escH(b.name)+'. '+(d?'<b style="color:var(--ink)">'+sg(d.hp)+' hp, '+sg(d.tq)+' lb-ft</b> on average, '+d.lo+' to '+d.hi+' RPM.':'')+(b.gear!==p.gear?' Different gears, so this is a weak comparison.':'')+(b.lb!==+val('anaLb')?' The two used different weights.':'')+'</p>':'')
+   +'<p class="sub">'+(p.afr?'AFR '+p.afr.map(v=>v.toFixed(1)).join('-')+' · ':'')+(p.spark?'spark '+p.spark.map(v=>v.toFixed(0)).join('-')+'° · ':'')+(p.iat?'intake '+Math.round(p.iat[1])+' °F':'')+'</p><p class="sub">An estimate. A 1% hill moves it by about 10 hp, so compare pulls on the same road, same direction, same gear.</p>';
 }
 
 /* Hold-to-run windows: resend every 200 ms while held; the box stops 0.4 s after the last one. */

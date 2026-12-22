@@ -97,3 +97,9 @@ grabs the jack's device through the hub and the two hosts keep knocking it off. 
 - No adapter found: the phone is told to plug the OBDLink into the USB-A jack and check the USB-C power lead,
   instead of the old OBD board text. The box still looks for a serial OBD board on GPIO17/18.
 - The car test's "no adapter" fail says the same.
+
+## v2.5: knock counters and fuel loop in the drive logs
+
+(v2.4 is the boost sensor version, still in review.) Three columns added at the end of every drive / log CSV: knock_all and knock_ctl (PCM RAM 0x13FC / 0x13FD, 8-bit, they
+wrap; empty when the bin does not have them), and loop (OBD PID 03: 1 = closed loop, 0 = open loop). In open loop this PCM
+reports its planned enrichment as fuel trim, so the report needs loop to tell the two apart. The log report (analyzer.js) reads them. Not flashed yet.

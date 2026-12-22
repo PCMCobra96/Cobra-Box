@@ -12,7 +12,7 @@ File f, rd, clip;
 String cur, clip_name;
 uint32_t clip_t0 = 0;
 const char* HEADER = "time_s,rpm,mph,gear,tp_pct,load_pct,maf_gs,spark_deg,afr,wb_v,oil_psi,ect_f,iat_f,"
-  "stft1,ltft1,stft2,ltft2,o2b1_v,o2b2_v,fuel_gph,mpg_inst,fuel_gal,fuel_sender_v,vbat,fan_lo,fan_hi,ac,alerts,tune_slot,g_long,g_lat,gps_mph,lat,lon,gps_sats,clutch,fuel_psi,imrc_cmd,imrc_v";
+  "stft1,ltft1,stft2,ltft2,o2b1_v,o2b2_v,fuel_gph,mpg_inst,fuel_gal,fuel_sender_v,vbat,fan_lo,fan_hi,ac,alerts,tune_slot,g_long,g_lat,gps_mph,lat,lon,gps_sats,clutch,fuel_psi,imrc_cmd,imrc_v,knock_all,knock_ctl,loop";
 uint32_t last_row = 0, last_flush = 0, t0 = 0;
 
 String fmt(float v, int d = 1) { return isnan(v) ? String("") : String(v, d); }
@@ -116,6 +116,8 @@ void log_loop() {
     r += ','; r += live.gps_sats; r += ','; r += live.clutch_ok ? (live.clutch_in ? '1' : '0') : ' ';
     r += ','; r += fmt(live.fuel_psi, 1);
     r += ','; if (live.imrc_cmd >= 0) r += live.imrc_cmd; r += ','; r += fmt(live.imrc_v, 2);
+    r += ','; if (live.knock_all >= 0) r += live.knock_all; r += ','; if (live.knock_ctl >= 0) r += live.knock_ctl;   // 8-bit counters, they wrap
+    r += ','; if (live.fuel_loop >= 0) r += live.fuel_loop;   // 1 = closed loop
     f.println(r);
     if (clip) clip.println(r);
   }

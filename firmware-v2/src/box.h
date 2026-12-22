@@ -67,6 +67,7 @@ struct Live {
   uint32_t mph_ms = 0;             // when live.mph was last set (PCM or QH)
   uint32_t obd_hz = 0;             // PCM readings per second (answers when polling, packets when streaming)
   uint32_t pcm_flags_ms = 0;       // fan / A/C bits last read from PCM RAM 0x1016/0x1017 (then the wire inputs are ignored)
+  int fuel_loop = -1;                    // 1 = closed loop (trims are real corrections), 0 = open loop, -1 = not read
   int knock_all = -1, knock_ctl = -1;   // test bin 1f+ knock counters (RAM 0x13FC/0x13FD), -1 = not read
   float pcm_vbat = NAN; uint32_t pcm_vbat_ms = 0;
   float wb_pcm_v = NAN;            // wideband volts as the PCM reads them (IEGR)            // battery volts as the PCM sees them (RAM 0x1088)

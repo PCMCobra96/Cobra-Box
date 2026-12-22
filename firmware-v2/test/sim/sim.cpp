@@ -73,7 +73,7 @@ std::string pcm_answer(const std::string& req, uint32_t& ms) {
   if (mode == "01") {
     std::string pid = r.substr(2, 2);
     static std::map<std::string, std::string> v = {{"00", "BE3EB811"}, {"0C", "0BB8"}, {"0D", "50"}, {"05", "7B"}, {"11", "33"},
-      {"10", "01F4"}, {"04", "40"}, {"0E", "90"}, {"0F", "50"}, {"06", "82"}, {"07", "7E"}, {"08", "80"}, {"09", "80"}, {"14", "5A"}, {"18", "64"}};
+      {"10", "01F4"}, {"04", "40"}, {"0E", "90"}, {"0F", "50"}, {"03", "0200"}, {"06", "82"}, {"07", "7E"}, {"08", "80"}, {"09", "80"}, {"14", "5A"}, {"18", "64"}};
     if (!v.count(pid)) { ms = 200; return "NO DATA"; }
     return H("41" + pid + v[pid]);
   }
@@ -281,6 +281,13 @@ int main(int argc, char** argv) {
   for (auto& p : phone) printf("    phone: %s\n", p.c_str());
   check(phone_has("restarted by itself") || phone_has("stopped answering ATI"), "restart noticed and reported");
   check(live.obd_hz > 10 && A.baud == 115200, "set up again and reading");
+
+  printf("6b. The same restart landing on every kind of request (RPM, wideband, 3 s memory batch)\n");
+  for (int at = 0; at < 40; at++) {
+    fresh(); obd_begin(); run_for(5000); A.restart_after = at; run_for(25000);
+    if (!(live.obd_hz > 10 && A.baud == 115200)) { printf("    stuck when it lands %d requests in\n", at); check(false, "reading again within 25 s"); }
+  }
+  check(true, "restart sweep finished");
 
   printf("7. One PCM answer comes 1.2 s late (after the box's 1 s timeout)\n");
   fresh(); obd_begin(); run_for(5000); { int before = count_console("TIMEOUT"); (void)before; }

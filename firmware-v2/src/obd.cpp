@@ -103,7 +103,7 @@ bool pcm_talking_said = false, pcm_silent_said = false;
 
 // Polling plan. R = RPM, M = speed, L = wideband (PCM RAM 0x01A4), O = the next of the others.
 const char SLOTS[] = "RMLRMLRMO";
-const uint8_t OTHERS[] = {0x11, 0x10, 0x11, 0x04, 0x11, 0x0E, 0x11, 0x05, 0x0F, 0x06, 0x07, 0x08, 0x09, 0x14, 0x18};
+const uint8_t OTHERS[] = {0x11, 0x10, 0x11, 0x04, 0x11, 0x0E, 0x11, 0x05, 0x0F, 0x03, 0x06, 0x07, 0x08, 0x09, 0x14, 0x18};
 const uint8_t WOT_OTHERS[] = {0x11, 0x10, 0x0E};
 int slot_i = 0, other_i = 0;
 uint32_t last_dmr_ms = 0; int dmr_fail = 0; bool dmr_got = false;
@@ -277,6 +277,7 @@ bool decode_pid(uint8_t pid, const char* r) {
     case 0x0E: live.spark_deg = A / 2.0f - 64.0f; break;
     case 0x05: live.ect_f = (A - 40) * 1.8f + 32; break;
     case 0x0F: live.iat_f = (A - 40) * 1.8f + 32; break;
+    case 0x03: live.fuel_loop = (A == 2 || A == 16) ? 1 : 0; break;   // 2 / 16 = closed loop, 1 / 4 / 8 = open loop
     case 0x06: live.stft1 = (A - 128) * 100.0f / 128.0f; break;
     case 0x07: live.ltft1 = (A - 128) * 100.0f / 128.0f; break;
     case 0x08: live.stft2 = (A - 128) * 100.0f / 128.0f; break;
@@ -468,6 +469,7 @@ void push(const char* cmd, const char* wanted, uint16_t timeout, Kind kind, uint
 void push_pid(uint8_t pid) { char c[8], w[6]; snprintf(c, sizeof c, "01%02X1", pid); snprintf(w, sizeof w, "41%02X", pid); push(c, w, 1000, K_PID, pid); }
 void push_dmr(uint16_t addr) { char c[12], w[8]; snprintf(c, sizeof c, "2300%04X1", addr); snprintf(w, sizeof w, "63%04X", addr); push(c, w, 1000, K_DMR, addr); }
 
+bool hdr_lost = false;   // putting the normal header back failed 3 times
 bool pcm_talking() { return last_good_ms && millis() - last_good_ms < 2000; }
 
 void plan() {
@@ -510,10 +512,14 @@ void on_reply(const Job& j, Res r) {
   if (r == RS_TIMEOUT) timeout_run++; else timeout_run = 0;
   switch (j.kind) {
     case K_PID:  if (r == RS_OK) decode_pid((uint8_t)j.arg, rx); break;
-    case K_DMR:  if (r == RS_OK && dmr_apply(j.arg, rx)) dmr_got = true; break;
+    case K_DMR:  if (r == RS_OK && dmr_apply(j.arg, rx)) dmr_got = true;
+      if (r == RS_TIMEOUT && timeout_run >= 3) { jq_n = jq_i = 0; hdr_lost = true; }   // adapter gone quiet: check it now, not after the whole batch
+      break;
     case K_HDR:
       // A header that didn't take leaves the adapter on the wrong address: drop the rest and put it back.
-      if (r != RS_OK) { jq_n = jq_i = 0; push("ATSH616AF1", "OK", 600, K_HDR); }
+      // After 3 silences in a row stop repeating it: the adapter may have restarted at another rate, and only plan()'s
+      // health check finds that out (repeating it forever left the box silent until a restart).
+      if (r != RS_OK) { jq_n = jq_i = 0; if (timeout_run < 3) push("ATSH616AF1", "OK", 600, K_HDR); else hdr_lost = true; }
       break;
     case K_SETUP: break;
     case K_BATCH_END:
@@ -523,6 +529,7 @@ void on_reply(const Job& j, Res r) {
     case K_PROBE:
       if (r == RS_OK) {
         probe_fails = 0;
+        if (hdr_lost) { hdr_lost = false; need_resync = true; }   // it answers, but may still be on the PCM's header
         // Echo back on means the adapter lost its setup (restart): set it up again.
         if (!strncmp(rx, "ATI", 3)) { olog("OBD: adapter echo is on again (it restarted), setting it up again"); need_resync = true; }
       } else if (r == RS_TIMEOUT || ++probe_fails >= 2) {   // no answer at all: look for it now
