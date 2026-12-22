@@ -67,6 +67,7 @@ struct Live {
   uint32_t mph_ms = 0;             // when live.mph was last set (PCM or QH)
   uint32_t obd_hz = 0;             // PCM readings per second (answers when polling, packets when streaming)
   uint32_t pcm_flags_ms = 0;       // fan / A/C bits last read from PCM RAM 0x1016/0x1017 (then the wire inputs are ignored)
+  int fuel_loop = -1;                    // 1 = closed loop (trims are real corrections), 0 = open loop, -1 = not read
   int knock_all = -1, knock_ctl = -1;   // test bin 1f+ knock counters (RAM 0x13FC/0x13FD), -1 = not read
   float pcm_vbat = NAN; uint32_t pcm_vbat_ms = 0;
   float wb_pcm_v = NAN;            // wideband volts as the PCM reads them (IEGR)            // battery volts as the PCM sees them (RAM 0x1088)
@@ -147,6 +148,12 @@ struct Live {
   bool imrc_dmr_ok = false;        // the PCM answers memory reads
   uint32_t imrc_ok_ms = 0;
   float imrc_open_rpm = NAN;       // RPM when the plates last read open after a command
+  float imrc_timer_s = NAN;        // the PCM's own fault timer (RAM 0x1684, 1/8 s steps): it sets the fault at 5 s
+  // Misfires per cylinder as the PCM counts them (RAM 0x1508.., read-only), added up since the box started.
+  // Its monitor starts several minutes after the engine and only looks between 500 and 2,500 rpm.
+  uint32_t mis_checked = 0;        // cylinder firings the PCM has checked
+  uint32_t mis_total[8] = {0, 0, 0, 0, 0, 0, 0, 0};   // cylinder 1 first
+  int mis_cyl = 0;                 // cylinder with a steady misfire right now, 0 = none
   int imrc_opens = 0, imrc_misses = 0;   // this drive: commands that opened, and ones where the plates didn't follow
    // "alert test" from the phone: show every alert for a few seconds
   // Upshifts made during the last full-throttle pull (short-shift report)
@@ -170,7 +177,8 @@ enum : uint16_t { AL_LEAN_WOT = 1, AL_OIL_LOW = 2, AL_ECT_HOT = 4, AL_VOLT = 8,
                   AL_WB_DEAD = 512,    // wideband signal stuck at a rail
                   AL_FP_DROP = 1024,   // fuel pressure fell over 5 psi during a full-throttle pull (pump or feed can't keep up)
                   AL_IMRC = 2048,      // IMRC plates not following the PCM's open/close command
-                  AL_OIL_DUE = 4096 }; // oil change due (miles since the last change >= the interval)
+                  AL_OIL_DUE = 4096,   // oil change due (miles since the last change >= the interval)
+                  AL_MISFIRE = 8192 }; // the PCM counted 10 or more misfires on one cylinder in the last minute or two
 constexpr uint16_t AL_RED = AL_LEAN_WOT | AL_OIL_LOW | AL_ECT_HOT | AL_FP_DROP;
 extern Live live;
 
@@ -267,7 +275,7 @@ bool log_delete(const String& name);
 String log_current_name();
 bool log_sd_ok();
 bool log_card_lock(uint32_t ms); void log_card_unlock();   // hold the card (its own task writes the logs)
-String log_card_status();                // slowest card write, rows lost
+String log_card_status();                // "ok (slowest write N ms, N rows lost)" or "MISSING (drive log off)"
 bool analog_ok();
 bool analog2_ok();
 String status_line();                    // one-line health summary (boot, every 10 s on serial, phone "status")

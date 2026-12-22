@@ -202,7 +202,11 @@ void send_frame(int frame) {
         // IMRC: ic command, iv volts, ip position (0 closed, 1 open, 2 between), ifl faults, io/im opens/misses this drive, ir RPM it last opened, id memory reads working
         ",\"ic\":" + String(live.imrc_cmd) + ",\"iv\":" + n(live.imrc_v, 2) + ",\"ip\":" + String(live.imrc_pos) + ",\"ifl\":" + String(live.imrc_fault) +
         ",\"io\":" + String(live.imrc_opens) + ",\"im\":" + String(live.imrc_misses) + ",\"ir\":" + n(live.imrc_open_rpm, 0) +
-        ",\"id\":" + String(live.imrc_dmr_ok ? 1 : 0) + "}";
+        ",\"id\":" + String(live.imrc_dmr_ok ? 1 : 0) + ",\"it\":" + n(live.imrc_timer_s, 1) +
+        // Misfires: mc per cylinder 1-8 since the box started, mn firings the PCM checked, my cylinder misfiring now (0 none)
+        ",\"mn\":" + String(live.mis_checked) + ",\"my\":" + String(live.mis_cyl) + ",\"mc\":\"";
+    for (int i = 0; i < 8; i++) { if (i) s += ','; s += String(live.mis_total[i]); }
+    s += "\"}";
   } else if (frame == 2) {
     s = "{\"f\":\"C\",\"rs\":" + String(live.run_state) + ",\"el\":" + n(live.run_elapsed, 2) + ",\"ft\":" + n(live.run_feet, 0) +
         ",\"t30\":" + n(live.t_0_30, 2) + ",\"t60\":" + n(live.t_0_60, 2) + ",\"t100\":" + n(live.t_0_100, 2) +
