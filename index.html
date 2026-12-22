@@ -479,6 +479,8 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
     <div class="irow"><button id="anaLast" onclick="lastLog&&getFile(lastLog,0,'prog',true)" disabled>Analyze last log</button><button onclick="$('anaPick').click()">Open a saved log</button></div>
     <input id="anaPick" type="file" accept=".csv,text/csv" hidden>
     <div class="irow"><label class="sub">Car + driver, lb<input id="anaLb" type="number" inputmode="numeric" min="1500" max="8000"></label></div>
+    <h3 class="anaH">Pulls recorded on this phone</h3>
+    <div id="pullList"></div>
     <div id="anaOut" aria-live="polite"></div>
   </div>
   <div class="card"><div class="lbl">Getting logs to your computer</div>
@@ -600,6 +602,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 <div id="sl"><i id="slL"></i><i id="slR"></i></div><div id="slFlash"></div>
 
 <script src="analyzer.js?v=48"></script>
+<script src="pullrec.js?v=48"></script>
 <script>
 // Self-update: a plain refresh is enough. version.json is fetched fresh (never cached); if it names a
 // newer version than this copy, the page reloads itself at ?v=<new>, which the phone has never cached.
@@ -831,6 +834,7 @@ function onLive(txt){
   // doubled the volts (30 psi read as ~70). Undo that here until the box reports its own setting.
   if(d.f==='A'&&d.oil!=null&&d.od==null) d.oil=Math.max(0,d.oil/2-6.25);
   try{clFeed(d)}catch(e){}
+  try{ if(d.f==='G'||(d.f==='A'&&d.obd!==0)) pullRec.feed(d,performance.now()/1000); }catch(e){}
   if(d.f==='A'&&d.od!=null){ $('od1').classList.toggle('lit',d.od<1.5); $('od2').classList.toggle('lit',d.od>=1.5); $('osOn').classList.toggle('lit',d.os===1); $('osOff').classList.toggle('lit',d.os===0);  }
   if(d.f==='A'){
     // The box has no clock: send the time once per connection (firmware that reports "oh" understands it),
@@ -1558,16 +1562,17 @@ async function saveBlob(blob,name){
 
 /* Log report + virtual dyno (the math is in analyzer.js, shared with the tuner app) */
 $('anaLb').value=localStorage.getItem('anaLb')||CobraLog.CAR.weight_lb;
-$('anaLb').onchange=()=>{ localStorage.setItem('anaLb',val('anaLb')); if(anaCur) showReport(anaCur.text,anaCur.name); };
+$('anaLb').onchange=()=>{ localStorage.setItem('anaLb',val('anaLb')); if(anaCur) showReport(anaCur.text,anaCur.name,anaCur.phone); };
 $('anaPick').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) f.text().then(x=>showReport(x,f.name)); };
 var anaCur=null, anaRep=null;
 const escH=s=>String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
 function anaBase(){ try{ return JSON.parse(localStorage.getItem('dynoBase')||'null'); }catch(_){ return null; } }
-function showReport(text,name){
+function showReport(text,name,phone){
   const o=$('anaOut'); let r;
-  try{ const lb=+val('anaLb'); r=CobraLog.analyze(text,{weight_lb:lb>=1500&&lb<=8000?lb:CobraLog.CAR.weight_lb}); }
+  try{ r=CobraLog.analyze(text,{weight_lb:anaWeight()}); }
   catch(e){ o.innerHTML='<p class="sub">'+escH(e.message)+'</p>'; return; }
-  anaCur={text,name}; anaRep=r;
+  if(phone) r.findings=r.findings.filter(f=>!f.title.startsWith('No fuel trims'));   // a pull has none to show
+  anaCur={text,name,phone}; anaRep=r;
   const C={bad:'var(--red)',warn:'var(--amber)',info:'var(--blue)',good:'var(--green)'}, pc=v=>v===v?(v>0?'+':'')+v.toFixed(1)+'%':'';
   let h='<h3 class="anaH">'+escH(name)+' · '+CobraLog.clock(r.secs)+'</h3>'+r.findings.map(f=>'<div class="anaF"><i style="background:'+C[f.level]+'"></i><div><b>'+escH(f.title)+'</b><div class="sub">'+escH(f.text)+'</div></div></div>').join('');
   if(!r.knock.logged) h+='<p class="sub">Knock is not in this log. It needs box firmware 2.5 or newer.</p>';
@@ -1579,6 +1584,29 @@ function showReport(text,name){
   if(m.length) h+='<h3 class="anaH">Fuel trim by airflow</h3><table><thead><tr><th>g/s</th><th>Bank 1</th><th>Bank 2</th><th>Both</th></tr></thead><tbody>'+m.map(b=>'<tr><td>'+b.lo+'-'+b.hi+'</td><td>'+pc(b.b1)+'</td><td>'+pc(b.b2)+'</td><td><b>'+pc(b.trim)+'</b></td></tr>').join('')+'</tbody></table>';
   o.innerHTML=h; if(r.dyno.pulls.length) drawDyno();
 }
+/* Pulls recorded from the live readings (pullrec.js): no SD card needed, only the page open during the pull. */
+const PULLS_MAX=10; let pullNote='', pullsAll=false;
+function pullsGet(){ try{ return JSON.parse(localStorage.getItem('phonePulls')||'[]'); }catch(_){ return []; } }
+function pullsPut(a){ try{ localStorage.setItem('phonePulls',JSON.stringify(a)); return true; }catch(_){ return false; } }
+function anaWeight(){ const lb=+val('anaLb'); return lb>=1500&&lb<=8000?lb:CobraLog.CAR.weight_lb; }
+const pullRec=CobraPulls.recorder(text=>{
+  const r=CobraLog.analyze(text,{weight_lb:anaWeight()}).dyno, p=r.pulls;
+  if(!p.length){ if(r.skipped.length){ pullNote='The last one was not usable: '+r.skipped[0].why+'.'; pullsDraw(); } return; }
+  const best=p.reduce((a,b)=>b.hp.hp>a.hp.hp?b:a), d=new Date(), z=n=>String(n).padStart(2,'0');
+  const rec={file:'pull_'+d.getFullYear()+z(d.getMonth()+1)+z(d.getDate())+'_'+z(d.getHours())+z(d.getMinutes())+z(d.getSeconds())+'.csv',at:d.getTime(),hp:Math.round(best.hp.hp),gear:best.gear,text};
+  const kept=pullsPut([rec].concat(pullsGet()).slice(0,PULLS_MAX)); pullNote=kept?'':'This phone has no room to save pulls.';
+  if(kept) toast('Pull saved: about '+rec.hp+' wheel hp. See Logs'); pullsDraw();
+});
+const pullName=p=>'Pull '+new Date(p.at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+function pullsDraw(){
+  const a=pullsGet();
+  $('pullList').innerHTML=(a.length?'<table><tbody>'+(pullsAll?a:a.slice(0,3)).map((p,i)=>'<tr><td>'+escH(pullName(p).slice(5))+'<div class="sub">gear '+p.gear+' · about '+p.hp+' hp</div></td><td style="text-align:right;white-space:nowrap"><button style="min-height:44px" onclick="pullOpen('+i+')">Dyno</button> <button style="min-height:44px" onclick="pullSend('+i+')">Send</button></td></tr>').join('')+'</tbody></table>'+(a.length>3?'<div class="irow"><button onclick="pullsAll=!pullsAll;pullsDraw()">'+(pullsAll?'Show fewer':'Show all '+a.length)+'</button></div>':'')
+    :'<p class="sub">None yet. Keep this app open, on any tab, during a full-throttle pull and it saves itself. No SD card needed.</p>')
+    +(pullNote?'<p class="sub">'+escH(pullNote)+'</p>':'')+(a.length?'<p class="sub">Keeps the last '+PULLS_MAX+'. Send one to save it for good.</p>':'');
+}
+function pullOpen(i){ const p=pullsGet()[i]; if(p){ showReport(p.text,pullName(p),true); $('anaOut').scrollIntoView({behavior:'smooth'}); } }
+function pullSend(i){ const p=pullsGet()[i]; if(p) saveBlob(new Blob([p.text],{type:'text/csv'}),p.file); }
+pullsDraw();
 function curPull(){ const s=$('anaSel'); return anaRep.dyno.pulls[s?+s.value:0]; }
 function keepBase(){ const p=curPull(); try{ localStorage.setItem('dynoBase',JSON.stringify({name:anaCur.name,t:p.t,gear:p.gear,pts:p.pts,lb:+val('anaLb')})); toast('Saved. Open the "after" log to compare'); }catch(_){ toast('Could not save it on this phone'); } drawDyno(); }
 function drawDyno(){
