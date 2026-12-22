@@ -110,6 +110,9 @@ void settings_load() {
   // Move the old 100 psi default over once, unless the scale was already matched to the gauge.
   bool oil_mig = prefs.getUChar("oilmig", 0) < 1;
   if (oil_mig && isnan(settings.oil_cv) && fabsf(settings.oil_k - 25.0f) < 0.01f) { settings.oil_k = OIL_K_DEFAULT; settings.oil_v0 = 0.5f; }
+  settings.wb_tap = prefs.getBool("wbtap", false);
+  settings.boost = prefs.getBool("boost", false); settings.boost_max = prefs.getFloat("boostmax", 0);
+  settings.baro_psia = prefs.getFloat("baro", BARO_SEA_PSIA);
   settings.obd_safe = prefs.getBool("obdsafe", false);
   settings.obd_stream = prefs.getBool("obdstrm", false);
   settings.tune_slot = prefs.getInt("slot", 0);
@@ -147,6 +150,8 @@ void settings_save() {
   prefs.putFloat("oildiv", settings.oil_div);
   prefs.putFloat("oilv0", settings.oil_v0); prefs.putFloat("oilk", settings.oil_k);
   prefs.putFloat("oilcv", settings.oil_cv); prefs.putFloat("oilcp", settings.oil_cp);
+  prefs.putBool("wbtap", settings.wb_tap);
+  prefs.putBool("boost", settings.boost); prefs.putFloat("boostmax", settings.boost_max); prefs.putFloat("baro", settings.baro_psia);
   prefs.putBool("obdsafe", settings.obd_safe);
   prefs.putBool("obdstrm", settings.obd_stream);
   prefs.putInt("slot", settings.tune_slot);
@@ -379,9 +384,18 @@ void calc_loop() {
   // tip-in and after every shift (seen in the Dec 5 logs), which isn't a real lean condition.
   static uint32_t wot_since = 0;
   if (!live.wot) wot_since = 0; else if (!wot_since) wot_since = now;
-  set(AL_LEAN_WOT, live.wot && now - wot_since > 500 && live.rpm > 3000 && !isnan(live.afr) && live.afr > 13.2f, 400);
+  // In boost the limit is tighter (12.3 AFR over 2 psi) and doesn't need the throttle or RPM from the PCM.
+  bool lean_wot = live.wot && now - wot_since > 500 && live.rpm > 3000 && live.afr > 13.2f;
+  static uint32_t boost_since = 0;
+  if (!(live.boost_psi > 2.0f)) boost_since = 0; else if (!boost_since) boost_since = now;
+  bool lean_boost = boost_since && now - boost_since > 500 && live.afr > 12.3f;
+  set(AL_LEAN_WOT, !isnan(live.afr) && (lean_wot || lean_boost), 400);
+  set(AL_BOOST_HIGH, settings.boost_max > 0 && live.boost_psi > settings.boost_max, 200);
   // Oil: under 10 psi per 1000 RPM, never under 10 psi, once the engine is running.
-  set(AL_OIL_LOW, running && !isnan(live.oil_psi) && live.oil_psi < max(10.0f, live.rpm / 100.0f), 700);
+  // Without RPM, 3 psi of vacuum or 2 psi of boost also proves it is running (then only the 10 psi floor applies).
+  bool running_map = live.boost_psi < -3.0f || live.boost_psi > 2.0f;
+  float oil_min = running ? max(10.0f, live.rpm / 100.0f) : 10.0f;
+  set(AL_OIL_LOW, (running || running_map) && !isnan(live.oil_psi) && live.oil_psi < oil_min, 700);
   set(AL_ECT_HOT, !isnan(live.ect_f) && live.ect_f > 230, 2000);
   set(AL_ECT_WARM, !isnan(live.ect_f) && live.ect_f > 220 && live.ect_f <= 230, 5000);
   set(AL_VOLT, !isnan(live.vbat) && running && (live.vbat < 12.4f || live.vbat > 15.2f), 5000);
@@ -425,7 +439,7 @@ void calc_loop() {
   }
   // Oil change due: shown with the engine running so it's seen at the start of a drive.
   set(AL_OIL_DUE, running && (settings.odo_mi - settings.oil_at_mi) >= settings.oil_interval_mi, 3000);
-  if (live.alert_test_until && (int32_t)(live.alert_test_until - now) > 0) a = 0x1FFF; else live.alert_test_until = 0;
+  if (live.alert_test_until && (int32_t)(live.alert_test_until - now) > 0) a = 0x3FFF; else live.alert_test_until = 0;
   live.alerts = a;
 
   // ---- Learn the torque curve (G sensor, full throttle, 2nd-4th so 1st-gear wheelspin stays out) ----
@@ -448,7 +462,7 @@ void calc_loop() {
       pull_open = true; pull_start = now;
       live.pull_rpm_lo = live.pull_rpm_hi = live.pull_afr_rich = live.pull_afr_lean = NAN;
       live.pull_spk_lo = live.pull_spk_hi = live.pull_iat_hi = live.pull_oil_lo = NAN;
-      live.pull_fp_lo = live.pull_fp_hi = NAN;
+      live.pull_fp_lo = live.pull_fp_hi = live.pull_boost_hi = NAN;
       live.ps_n = 0; live.ps_short = 0;
     }
     last_wot = now;
@@ -456,7 +470,7 @@ void calc_loop() {
     lo(live.pull_afr_rich, live.afr); hi(live.pull_afr_lean, live.afr);
     lo(live.pull_spk_lo, live.spark_deg); hi(live.pull_spk_hi, live.spark_deg);
     hi(live.pull_iat_hi, live.iat_f); lo(live.pull_oil_lo, live.oil_psi);
-    lo(live.pull_fp_lo, live.fuel_psi); hi(live.pull_fp_hi, live.fuel_psi);
+    lo(live.pull_fp_lo, live.fuel_psi); hi(live.pull_fp_hi, live.fuel_psi); hi(live.pull_boost_hi, live.boost_psi);
   } else if (pull_open && now - last_wot > 2500) {
     pull_open = false;
     live.pull_secs = (last_wot - pull_start) / 1000.0f;

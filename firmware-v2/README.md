@@ -97,3 +97,18 @@ grabs the jack's device through the hub and the two hosts keep knocking it off. 
 - No adapter found: the phone is told to plug the OBDLink into the USB-A jack and check the USB-C power lead,
   instead of the old OBD board text. The box still looks for a serial OBD board on GPIO17/18.
 - The car test's "no adapter" fail says the same.
+
+## v2.4 (Dec 21): boost sensor
+
+For a boosted car. The second ADC's A0 input (Board 2 fuel pressure input, rev A plug pin 11) can read a 50 psi absolute
+MAP sensor (AEM 30-2130-50, 0.5-4.5 V, 5 V supply) instead of a fuel pressure sender. Off by default, so nothing changes on a car without one.
+
+- `boost on` / `boost off`: which sensor is on that input. `boost zero` (engine off): use the pressure now as outside air.
+  The box also learns outside air by itself when the engine is off. `boost max <psi>`: red warning above it, 0 = none.
+- In boost (over 2 psi) the lean warning tightens from 13.2 to 12.3 AFR, and works without throttle or RPM from the PCM.
+- Low oil warning: vacuum or boost also counts as "engine running", for a PCM that sends no RPM yet.
+- Drive logs get `map_psia` and `boost_psi` at the end of each row. Phone page v49 shows boost under Oil and has the settings.
+- `wb tap on` / `wb tap off`: read the wideband from the wire into the box, for a PCM that has no wideband input.
+- On a rev A board the oil input always has its divider: send `oil div 2` once.
+
+`test/boost/run.sh` checks the math against AEM's table on a PC.

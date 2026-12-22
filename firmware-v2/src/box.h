@@ -2,6 +2,7 @@
 // 1996 Mustang Cobra (EEC-V, CDAN4), TKX 5-speed, 3.73 gears.
 #pragma once
 #include <Arduino.h>
+#include "boost.h"
 
 // ---------------- Pins (Espressif ESP32-S3-DevKitC-1-N8R8) ----------------
 // Avoided: strapping pins 0/3/45/46, PSRAM 35-37. Firmware v2 (Dec 19 2026): only what is really fitted.
@@ -33,6 +34,7 @@ constexpr int ADC_CH_WB   = 2;   // AEM wideband analog output (same wire the PC
 constexpr int ADC_CH_VBAT = 3;   // switched 12 V through a 100k/22k divider
 // Second SparkFun Qwiic ADS1015 at I2C 0x49 (address jumper changed), on the Qwiic chain.
 // A0: fuel pressure sender, 0.5-4.5 V = 0-100 psi, powered from the box 5 V rail, through a 100k/100k divider.
+// Or, with "boost on" (settings.boost): a 50 psi absolute MAP sensor on the same input instead, see boost.h.
 // A1: box 5 V rail through a 100k/100k divider (the fuel pressure sender is ratiometric to it).
 // A2-A3: spare.
 constexpr uint8_t ADC2_ADDR = 0x49;
@@ -82,6 +84,8 @@ struct Live {
   int afr_src = 0; uint32_t afr_pcm_ms = 0;
   float fuel_psi = NAN;            // fuel rail pressure (second ADC), read 40 times a second
   float fp_wot_peak = NAN;         // highest fuel pressure in the first second of this WOT pull (the reference for the drop check)
+  float map_psia = NAN;            // manifold pressure, absolute psi (only with settings.boost)
+  float boost_psi = NAN;           // manifold pressure over outside air: + boost, - vacuum
   // Derived
   int gear = 0;                    // 0 = neutral / clutch in / unknown
   int eco_gear = 0;                // gear for best fuel economy right now (0 = no advice: accelerating hard, coasting, stopped)
@@ -158,6 +162,7 @@ struct Live {
   float pull_rpm_lo = NAN, pull_rpm_hi = NAN, pull_afr_rich = NAN, pull_afr_lean = NAN;
   float pull_spk_lo = NAN, pull_spk_hi = NAN, pull_iat_hi = NAN, pull_oil_lo = NAN, pull_secs = 0;
   float pull_fp_lo = NAN, pull_fp_hi = NAN;   // fuel pressure range during the pull
+  float pull_boost_hi = NAN;       // highest boost during the pull
 };
 // Red warnings (full screen + alarm): lean at WOT, low oil, coolant over 230 F.
 // Amber cautions (banner): the rest.
@@ -170,8 +175,9 @@ enum : uint16_t { AL_LEAN_WOT = 1, AL_OIL_LOW = 2, AL_ECT_HOT = 4, AL_VOLT = 8,
                   AL_WB_DEAD = 512,    // wideband signal stuck at a rail
                   AL_FP_DROP = 1024,   // fuel pressure fell over 5 psi during a full-throttle pull (pump or feed can't keep up)
                   AL_IMRC = 2048,      // IMRC plates not following the PCM's open/close command
-                  AL_OIL_DUE = 4096 }; // oil change due (miles since the last change >= the interval)
-constexpr uint16_t AL_RED = AL_LEAN_WOT | AL_OIL_LOW | AL_ECT_HOT | AL_FP_DROP;
+                  AL_OIL_DUE = 4096,   // oil change due (miles since the last change >= the interval)
+                  AL_BOOST_HIGH = 8192 };  // boost over the owner's limit ("boost max <psi>")
+constexpr uint16_t AL_RED = AL_LEAN_WOT | AL_OIL_LOW | AL_ECT_HOT | AL_FP_DROP | AL_BOOST_HIGH;
 extern Live live;
 
 // Module entry points
@@ -204,6 +210,7 @@ bool usb_obd_baud(uint32_t baud);             // set the adapter link's baud rat
 String usb_obd_name();                        // product name the adapter reports
 // Sensors
 void analog_begin(); void analog_loop(); bool analog_ok(); bool analog2_ok();
+String boost_zero();                     // "boost zero": take the pressure now (engine off) as outside air
 float analog_raw(int board, int ch);     // last raw ADC pin volts (before dividers), NAN if not read
 void analog_read_all(float out[2][4]);   // self-test: read all 8 inputs now (blocking)
 void imu_begin();   void imu_loop();  bool imu_ok(); bool imu_ready(); String imu_zero();
@@ -253,6 +260,9 @@ struct Settings {
   bool obd_stream = false;                       // v1 streaming switch: kept so saved settings load, not used in v2 (the PCM ignored streaming)
   bool obd_safe = false;                         // true: 9600 baud polling only (no fast link, no streaming)
   bool wb_tap = false;                           // wideband wire tapped into the box ADC (default no: PCM register 0x1A4)
+  bool boost = false;                            // second ADC A0 (rev A plug pin 11): false = fuel pressure sender, true = boost (MAP) sensor
+  float boost_max = 0;                           // red warning above this many psi, 0 = no limit set
+  float baro_psia = BARO_SEA_PSIA;               // outside air pressure, learned with the engine off
   uint32_t passkey = 196196;                     // Bluetooth pairing passkey: change before install
 };
 extern Settings settings;

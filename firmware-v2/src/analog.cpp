@@ -21,6 +21,7 @@ uint32_t last2_ms = 0;
 int ch = 0;
 uint32_t last_ms = 0;
 float smooth_fuel = NAN;
+BaroLearn baro;
 float raw_v[2][4] = {{NAN, NAN, NAN, NAN}, {NAN, NAN, NAN, NAN}};   // pin volts, before the dividers
 
 // Non-blocking reads: start a conversion, come back when it's done (a blocking read waits ~1 ms per reading,
@@ -65,6 +66,16 @@ void analog_loop() {
       float pin = ads2.computeVolts(ads2.getLastConversionResults()); raw_v[1][ch2] = pin;
       float v = pin * DIV_SIGNAL;
       if (ch2 == ADC2_CH_5V) live.v5 = v;
+      else if (settings.boost) {
+        live.fuel_psi = NAN;
+        float p = map_psia_from_volts(v, live.v5);
+        live.map_psia = isnan(p) || isnan(live.map_psia) ? p : live.map_psia + 0.4f * (p - live.map_psia);   // ~0.05 s
+        // Engine off: the PCM says 0 rpm, or (no PCM data yet) the first 15 s after power-up.
+        bool pcm = live.obd_ok_ms && now - live.obd_ok_ms < 2000 && !isnan(live.rpm);
+        float b = baro.feed(live.map_psia, pcm ? live.rpm < 1 : now < 15000, now);
+        if (!isnan(b)) settings.baro_psia = b;    // saved with the other settings once a minute
+        live.boost_psi = live.map_psia - settings.baro_psia;
+      }
       else if (v < 0.3f || v > 4.9f) live.fuel_psi = NAN;    // unplugged or shorted
       else {
         // Ratiometric sender: 10-90 % of its supply = 0-100 psi. Assume 5.0 V if the rail reading looks wrong.
@@ -130,6 +141,14 @@ void wb_from_pcm(float v, int src) {
   if (src < live.afr_src && live.afr_pcm_ms && millis() - live.afr_pcm_ms < 600) return;   // QH beats OBD
   live.afr = (settings.wb_slope * v + settings.wb_offset) * STOICH_AFR;
   live.afr_src = src; live.afr_pcm_ms = millis();
+}
+
+String boost_zero() {
+  if (!settings.boost) return "Boost sensor is off: send boost on first";
+  if (isnan(live.map_psia)) return "No boost sensor signal";
+  if (live.map_psia < 11.0f || live.map_psia > 15.5f) return "Not outside air pressure (" + String(live.map_psia, 1) + " psi absolute): turn the engine off first";
+  settings.baro_psia = live.map_psia; settings_save();
+  return "Boost zero set: outside air is " + String(settings.baro_psia, 2) + " psi";
 }
 
 // Self-test: read all 8 inputs now (blocking, ~10 ms). NAN for a board that isn't there.

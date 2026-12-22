@@ -198,7 +198,7 @@ void send_frame(int frame) {
     s = "{\"f\":\"D\",\"al\":" + String(live.alerts) + ",\"slot\":" + String(settings.tune_slot) + ",\"pn\":" + String(live.pull_count) +
         ",\"ps\":" + n(live.pull_secs, 1) + ",\"r0\":" + n(live.pull_rpm_lo, 0) + ",\"r1\":" + n(live.pull_rpm_hi, 0) +
         ",\"a0\":" + n(live.pull_afr_rich, 1) + ",\"a1\":" + n(live.pull_afr_lean, 1) + ",\"s0\":" + n(live.pull_spk_lo, 1) +
-        ",\"s1\":" + n(live.pull_spk_hi, 1) + ",\"ih\":" + n(live.pull_iat_hi, 0) + ",\"ol\":" + n(live.pull_oil_lo, 0) + ",\"f0\":" + n(live.pull_fp_lo, 1) + ",\"f1\":" + n(live.pull_fp_hi, 1) +
+        ",\"s1\":" + n(live.pull_spk_hi, 1) + ",\"ih\":" + n(live.pull_iat_hi, 0) + ",\"ol\":" + n(live.pull_oil_lo, 0) + ",\"f0\":" + n(live.pull_fp_lo, 1) + ",\"f1\":" + n(live.pull_fp_hi, 1) + ",\"b1\":" + n(live.pull_boost_hi, 1) +
         // IMRC: ic command, iv volts, ip position (0 closed, 1 open, 2 between), ifl faults, io/im opens/misses this drive, ir RPM it last opened, id memory reads working
         ",\"ic\":" + String(live.imrc_cmd) + ",\"iv\":" + n(live.imrc_v, 2) + ",\"ip\":" + String(live.imrc_pos) + ",\"ifl\":" + String(live.imrc_fault) +
         ",\"io\":" + String(live.imrc_opens) + ",\"im\":" + String(live.imrc_misses) + ",\"ir\":" + n(live.imrc_open_rpm, 0) +
@@ -212,13 +212,14 @@ void send_frame(int frame) {
     s = "{\"f\":\"A\",\"rpm\":" + n(live.rpm, 0) + ",\"mph\":" + n(live.mph, 1) + ",\"g\":" + String(live.gear) +
         ",\"tp\":" + n(live.tp_pct, 0) + ",\"afr\":" + n(live.afr, 2) + ",\"oil\":" + n(live.oil_psi, 0) + ",\"fp\":" + n(live.fuel_psi, 1) +
         ",\"spk\":" + n(live.spark_deg, 1) + ",\"ect\":" + n(live.ect_f, 0) + ",\"iat\":" + n(live.iat_f, 0) + ",\"eg\":" + String(live.eco_gear) +
-        ",\"ov\":" + n(live.oil_v, 2) + ",\"obd\":" + String(live.obd_ok_ms && millis() - live.obd_ok_ms < 2000 ? 1 : 0);
+        ",\"ov\":" + n(live.oil_v, 2) + (settings.boost ? ",\"bo\":" + n(live.boost_psi, 1) : String("")) +
+        ",\"obd\":" + String(live.obd_ok_ms && millis() - live.obd_ok_ms < 2000 ? 1 : 0);
     // Slow-changing status fields ride along only once a second (every 10th A frame): about 40% less to send.
     static uint8_t slow_n = 0;
     if (slow_n++ % 10 == 0) s = s +
         // oh: PCM readings per second, om: 0 polling / 1 streaming, qh: QuarterHorse 0 none / 1 connected / 2 logging, qn: samples in its log
         ",\"oh\":" + String(live.obd_hz) + ",\"om\":" + String(obd_mode()) + ",\"qh\":" + String(qh_logging() ? 2 : (live.qh_ms && millis() - live.qh_ms < 2000) ? 1 : 0) +
-        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + ",\"od\":" + String(settings.oil_div, 1) + ",\"os\":" + String(settings.obd_safe ? 1 : 0) + ",\"of\":0" + ",\"rr\":" + String((int)esp_reset_reason()) + ",\"up\":" + String(millis() / 1000);
+        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + ",\"od\":" + String(settings.oil_div, 1) + ",\"bs\":" + String(settings.boost ? 1 : 0) + ",\"bx\":" + String(settings.boost_max, 0) + ",\"os\":" + String(settings.obd_safe ? 1 : 0) + ",\"of\":0" + ",\"rr\":" + String((int)esp_reset_reason()) + ",\"up\":" + String(millis() / 1000);
     s += "}";
   } else {
     s = "{\"f\":\"B\",\"mpg\":" + n(live.mpg_inst, 1) + ",\"trip\":" + n(live.mpg_trip, 1) + ",\"mi\":" + n(live.trip_miles, 1) +

@@ -124,6 +124,21 @@ void cmd_handle(String cmd, bool from_phone) {
     evt("msg:" + m + ": " + String(settings.oil_v0, 2) + " V = 0 psi, " + String(settings.oil_k, 1) + " psi per volt");
     return;
   }
+  // "wb tap on|off": wideband output wired to the box itself, for cars whose PCM can't read it
+  if (cmd == "wb tap on" || cmd == "wb tap off") {
+    settings.wb_tap = cmd == "wb tap on"; settings_save(); evt(settings.wb_tap ? "msg:Wideband: using the wire into the box" : "msg:Wideband: from the PCM only"); return;
+  }
+  // Boost sensor on the fuel pressure input (rev A plug pin 11): "boost on|off", "boost zero" (engine off), "boost max <psi>" (0 = none)
+  if (cmd == "boost on" || cmd == "boost off") {
+    settings.boost = cmd == "boost on"; live.map_psia = live.boost_psi = live.fuel_psi = NAN; settings_save();
+    evt(settings.boost ? "msg:Boost sensor on (the fuel pressure input now reads boost)" : "msg:Boost sensor off (the input reads fuel pressure)"); return;
+  }
+  if (cmd == "boost zero") { evt("msg:" + boost_zero()); return; }
+  if (cmd.startsWith("boost max ")) {
+    float p = cmd.substring(10).toFloat();
+    if (p < 0 || p > 35) { evt("msg:Boost limit must be 0 (none) to 35 psi"); return; }
+    settings.boost_max = p; settings_save(); evt(p > 0 ? "msg:Boost warning above " + String(p, 0) + " psi" : String("msg:Boost warning off")); return;
+  }
   if (cmd.startsWith("oil div ")) { float d = cmd.substring(8).toFloat(); if (d >= 1 && d <= 4) { settings.oil_div = d; settings_save(); evt("msg:Oil input divider set to " + String(d, 1)); } return; }
   // "obd safe on|off": slow, plain polling (the way it ran before the fast link), for when the fast link won't talk.
   if (cmd.startsWith("obd safe ")) { settings.obd_safe = cmd.endsWith("on"); settings_save(); evt(String("msg:OBD safe mode ") + (settings.obd_safe ? "on" : "off") + ", restarting the box"); delay(300); ESP.restart(); return; }
