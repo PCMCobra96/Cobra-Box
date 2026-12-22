@@ -7,6 +7,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 
+const FORD = 'M12 8.236C5.872 8.236.905 9.93.905 12.002S5.872 15.767 12 15.767c6.127 0 11.094-1.693 11.094-3.765 0-2.073-4.967-3.766-11.094-3.766zm-5.698 6.24c-.656.005-1.233-.4-1.3-1.101a1.415 1.415 0 0 1 .294-1.02c.195-.254.525-.465.804-.517.09-.017.213-.006.264.054.079.093.056.194-.023.234-.213.109-.47.295-.597.55a.675.675 0 0 0 .034.696c.263.397.997.408 1.679-.225.169-.156.32-.304.473-.48.3-.344.4-.47.8-1.024.005-.006.006-.014.004-.018-.003-.007-.009-.01-.02-.01-.267.007-.5.087-.725.255-.065.048-.159.041-.2-.021-.046-.07-.013-.163.062-.215.363-.253.76-.298 1.166-.367 0 0 .028.002.051-.03.167-.213.292-.405.47-.621.178-.22.41-.42.586-.572.246-.212.404-.283.564-.37.043-.022-.005-.049-.018-.049-.896-.168-1.827-.386-2.717-.056-.616.23-.887.718-.757 1.045.093.231.397.27.683.13a1.55 1.55 0 0 0 .611-.544c.087-.134.27-.038.171.195-.26.611-.757 1.097-1.363 1.118-.516.016-.849-.363-.848-.831.002-.924 1.03-1.532 2.11-1.622 1.301-.108 2.533.239 3.825.395.989.12 1.938.123 2.932-.106.118-.025.2.05.193.168-.01.172-.143.337-.47.516-.373.204-.763.266-1.17.27-.984.008-1.901-.376-2.85-.582.002.041.012.091-.023.117-.525.388-1 .782-1.318 1.334-.011.013-.005.025.013.024.277-.015.525-.022.783-.042.045-.004.047-.015.043-.048a.64.64 0 0 1 .2-.558c.172-.153.387-.17.53-.06.16.126.147.353.058.523a.63.63 0 0 1-.382.31s-.03.006-.026.034c.006.043.2.151.217.18.017.027.008.07-.021.102a.123.123 0 0 1-.095.045c-.033 0-.053-.012-.096-.035a.92.92 0 0 1-.27-.217c-.024-.031-.037-.032-.099-.029-.279.017-.714.059-1.009.096-.071.008-.082.022-.096.047-.47.775-.972 1.61-1.523 2.17-.592.6-1.083.758-1.604.762zM19.05 10.71c-.091.158-1.849 2.834-1.96 3.11-.035.088-.04.155-.004.204.092.124.297.051.425-.038.381-.262.645-.58.937-.858.017-.013.046-.018.065 0 .043.04.106.091.15.137a.04.04 0 0 1 .002.057 5.873 5.873 0 0 1-.904.911c-.47.364-.939.457-1.172.224a.508.508 0 0 1-.14-.316c-.002-.057-.031-.06-.058-.034-.278.275-.76.579-1.198.362-.366-.18-.451-.618-.383-.986.001-.008-.006-.06-.051-.03a1.28 1.28 0 0 1-.3.162.853.853 0 0 1-.366.077.518.518 0 0 1-.451-.253.759.759 0 0 1-.095-.347c-.001-.011-.017-.032-.033-.005-.3.457-.579.899-.875 1.363-.016.022-.03.036-.06.037l-.587.001c-.036 0-.053-.028-.034-.063.104-.2.674-1.03 1.06-1.736.107-.194.085-.294.019-.337-.083-.054-.248.027-.387.133-.379.287-.697.735-.859.935-.095.117-.185.291-.433.56-.391.425-.91.669-1.408.5a.848.848 0 0 1-.546-.58c-.015-.052-.044-.066-.073-.032-.08.1-.245.249-.383.342-.015.011-.052.033-.084.017a.851.851 0 0 1-.152-.199.07.07 0 0 1 .016-.08c.197-.173.305-.271.391-.38.064-.08.113-.17.17-.315.12-.302.393-.866.938-1.158a1.81 1.81 0 0 1 .652-.219c.1-.01.183.002.213.08.011.033.039.105.056.158.011.032.003.057-.035.071-.32.122-.643.311-.865.61-.253.338-.321.746-.152.98.123.17.322.2.514.139.29-.092.538-.363.666-.663.138-.329.16-.717.058-1.059-.016-.059-.001-.104.037-.136.077-.063.184-.112.215-.128a.14.14 0 0 1 .182.045c.106.157.163.378.17.607.006.049.026.05.05.025.19-.202.366-.418.568-.58.185-.147.422-.267.643-.262.286.006.428.2.419.546-.001.044.03.04.051.011a1.19 1.19 0 0 1 .24-.264c.198-.163.4-.236.611-.222.26.02.468.257.425.527a.53.53 0 0 1-.281.406.362.362 0 0 1-.405-.044.336.336 0 0 1-.096-.322c.005-.025-.027-.048-.054-.02-.254.264-.273.606-.107.76.183.17.458.056.658-.075.366-.239.65-.563.979-.813.218-.166.467-.314.746-.351a.87.87 0 0 1 .454.052c.2.081.326.25.342.396.004.043.036.048.063.01.158-.246 1.005-1.517 1.075-1.65.02-.041.044-.047.089-.047h.606c.035 0 .051.02.036.047zm-2.32 2.204a.053.053 0 0 0-.003.04c.003.02.03.04.056.05.01.003.015.01.004.032-.075.16-.143.252-.237.391a1.472 1.472 0 0 1-.3.325c-.178.147-.424.307-.628.2-.09-.047-.13-.174-.127-.276.004-.288.132-.584.369-.875.288-.355.607-.539.816-.438.216.103.148.354.05.55zm-5.949-1.881a.398.398 0 0 1 .132-.345c.057-.05.133-.062.18-.022.052.045.027.157-.026.234a.43.43 0 0 1-.245.177c-.018.004-.034-.004-.041-.044z';
 export function carView({canvas, wrap, state: S, paint = '#07080a', url = 'car.glb', onReady, onFrame, dpr = 2}) {
   const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true, powerPreference: 'high-performance'});
   renderer.setPixelRatio(Math.min(dpr, devicePixelRatio));
@@ -41,9 +42,12 @@ export function carView({canvas, wrap, state: S, paint = '#07080a', url = 'car.g
   const M = {
     paint: paintM,
     glossblack: phy({side: DS, color: 0x050506, roughness: .3, clearcoat: 1, clearcoatRoughness: .04}),
+    ledge: phy({color: paint, roughness: .4, specularIntensity: .3, clearcoat: .12, clearcoatRoughness: .1, envMapIntensity: .15}),
     gap: std({color: 0x010101, roughness: 1, envMapIntensity: 0}),
     under: std({color: 0x060606, roughness: 1, envMapIntensity: .15, side: DS}),
     trim: std({color: 0x050506, roughness: .5, envMapIntensity: .28, side: DS}),
+    matte: std({color: 0x101113, roughness: .78, envMapIntensity: .55, side: DS}),
+    mirror: std({color: 0x9aa6b2, metalness: 1, roughness: .06, emissive: 0x46525e, emissiveIntensity: .55, side: DS}),
     satin: phy({color: 0x030304, roughness: .5, specularIntensity: .3, envMapIntensity: .3, side: DS}),
     dark: std({color: 0x040405, roughness: .8, envMapIntensity: .15, side: DS}),
     mesh: std({color: 0x16181b, roughness: .7, metalness: .3, side: DS}),
@@ -58,14 +62,16 @@ export function carView({canvas, wrap, state: S, paint = '#07080a', url = 'car.g
     backup: phy({color: 0xd9d4d2, roughness: .15, clearcoat: 1}),
     fog: phy({side: DS, color: 0xdfe4e8, metalness: .25, roughness: .2, clearcoat: 1, emissive: 0xfff4d8, emissiveIntensity: 0}),
     glass: phy({color: 0x0a0d10, transparent: true, opacity: .46, roughness: .02, metalness: 0, clearcoat: 1, clearcoatRoughness: 0, envMapIntensity: 1.2, side: DS, depthWrite: false}),
-    glassW: phy({color: 0x0b0f11, transparent: true, opacity: .26, roughness: .02, clearcoat: 1, clearcoatRoughness: 0, envMapIntensity: .75, side: DS, depthWrite: false}),
+    glassW: phy({color: 0x0b0f11, transparent: true, opacity: .26, roughness: .02, clearcoat: 1, clearcoatRoughness: 0, envMapIntensity: .4, side: DS, depthWrite: false}),
     plate: std({color: 0x17191d, roughness: .4}),
-    seat: std({color: 0x141518, roughness: .55, envMapIntensity: .9}), seatin: std({color: 0x9d9c99, roughness: .95, envMapIntensity: 1.1}), dash: std({color: 0x121314, roughness: .85, envMapIntensity: .5, side: DS}),
+    seat: std({color: 0x0b0b0d, roughness: .55, envMapIntensity: .7}), seatin: std({color: 0x9d9c99, roughness: .95, envMapIntensity: 1.1}), dash: std({color: 0x050506, roughness: .9, envMapIntensity: .3, side: DS}), cabin: std({color: 0x030304, roughness: 1, envMapIntensity: .15, side: DS}),
     tire: std({color: 0x0c0c0d, roughness: .82, envMapIntensity: .7, side: DS}),
     rim: std({color: 0xc9ccd0, metalness: .85, roughness: .26, envMapIntensity: 1.6}), rimlip: std({color: 0xe8ebee, metalness: 1, roughness: .2, envMapIntensity: 1.7, side: DS}),
     barrel: std({color: 0x85888c, metalness: .8, roughness: .4, side: DS}),
     rotor: std({color: 0x6a6d70, metalness: .8, roughness: .42, side: DS}), caliper: std({color: 0x24262a, metalness: .4, roughness: .5}),
   };
+  /* the inside of every body panel is plain black, so you never see through the car */
+  ['paint', 'ledge', 'gap', 'amber', 'tail', 'backup', 'bezel', 'plate'].forEach(k => { M[k].side = DS; if (!M[k].transparent) M[k].onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n if (!gl_FrontFacing) gl_FragColor = vec4(.004, .004, .005, 1.);'); }; });
   /* honeycomb for the grille and hood vents */
   { const c = document.createElement('canvas'); c.width = 56; c.height = 97; const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 56, 97); x.strokeStyle = '#fff'; x.lineWidth = 9;
     const hex = (cx, cy) => { x.beginPath(); for (let i = 0; i < 7; i++) { const a = Math.PI / 6 + i * Math.PI / 3; x[i ? 'lineTo' : 'moveTo'](cx + 32.3 * Math.cos(a), cy + 32.3 * Math.sin(a)); } x.stroke(); };
@@ -83,8 +89,8 @@ export function carView({canvas, wrap, state: S, paint = '#07080a', url = 'car.g
       for (let i = 0; i < 12; i++) for (let j = 0; j < 5; j++) { const g = x.createLinearGradient(i * 64, j * 64, i * 64 + 64 * rnd(), j * 64 + 64), a = 170 + 85 * rnd(), b = 175 + 80 * rnd(), k = v => `rgb(${v * .95 | 0},${v * .99 | 0},${v | 0})`; g.addColorStop(0, k(a)); g.addColorStop(1, k(b)); x.fillStyle = g; x.fillRect(i * 64, j * 64, 64, 64); }
       x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 3; for (let i = 0; i < 13; i++) { x.beginPath(); x.moveTo(i * 64, 0); x.lineTo(i * 64, 320); x.stroke(); } for (let j = 0; j < 6; j++) { x.beginPath(); x.moveTo(0, j * 64); x.lineTo(768, j * 64); x.stroke(); }
       const e = (cx, cy, rx, ry, f, a = 0) => { x.beginPath(); x.ellipse(cx, cy, rx, ry, a, 0, 7); x.fillStyle = f; x.fill(); };
-      x.filter = 'blur(5px)'; x.strokeStyle = 'rgba(70,80,88,.75)'; x.lineWidth = 16; x.beginPath(); x.ellipse(430, 330, 230, 150, 0, Math.PI * 1.08, Math.PI * 1.9); x.stroke();
-      e(500, 118, 62, 34, 'rgba(84,94,102,.8)', -.15); e(488, 108, 40, 17, '#ffffff', -.15); e(300, 236, 90, 20, 'rgba(255,255,255,.85)', .1); x.filter = 'none'; });
+      x.filter = 'blur(5px)';
+      e(480, 150, 120, 46, 'rgba(96,106,114,.45)', -.1); e(470, 140, 60, 16, '#ffffff', -.1); e(300, 236, 90, 20, 'rgba(255,255,255,.85)', .1); x.filter = 'none'; });
     M.reflC.map = tex(256, 256, x => { x.fillStyle = '#d9d6cf'; x.fillRect(0, 0, 256, 256); for (let i = 0; i < 256; i += 6) { x.fillStyle = 'rgba(60,55,48,.28)'; x.fillRect(i, 0, 2, 256); } [40, 100, 160, 220].forEach(y => { x.fillStyle = 'rgba(80,70,58,.35)'; x.fillRect(0, y, 256, 9); x.fillStyle = 'rgba(255,255,255,.6)'; x.fillRect(0, y + 9, 256, 10); }); }); }
   const sill = new THREE.Plane(new THREE.Vector3(0, 1, 0), -34.1), sillW = sill.clone();
   const paneM = M.glass.clone(); paneM.clippingPlanes = [sillW];
@@ -115,6 +121,22 @@ export function carView({canvas, wrap, state: S, paint = '#07080a', url = 'car.g
     label((x, w, h) => { x.fillStyle = '#15171b'; x.fillRect(0, 0, w, h); x.strokeStyle = '#8b9097'; x.lineWidth = 6; x.strokeRect(6, 6, w - 12, h - 12);
       x.fillStyle = '#e9ecef'; x.font = 'italic 900 ' + h * .52 + 'px system-ui,Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('COBRA', w / 2, h * .54, w * .8); }, 11.6, 5.6, [-86.14, 29.2, 0], [0, -Math.PI / 2, 0]);
     label((x, w, h) => { x.fillStyle = '#eef1f4'; x.font = 'italic 900 ' + h * .95 + 'px system-ui,Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('SVT', w / 2, h * .55); }, 3.6, 1.35, [-86.12, 33.0, -11.6], [0, -Math.PI / 2 - .03, 0], 80);
+    /* cobra badges, traced from the real emblem (badge.png: light = silver, dark = black enamel, alpha = outline): a few stacked layers give it thickness */
+    new THREE.TextureLoader().load(new URL('badge.png?v=44', import.meta.url).href, t => { t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+      const top = std({map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .32, metalness: .4, roughness: .22, envMapIntensity: 1.6, alphaTest: .5, side: DS}), base = std({map: t, color: 0x000000, roughness: .5, alphaTest: .5, side: DS}), ar = t.image.width / t.image.height;
+      const badge = (parent, h, pos, ry, flip) => { const g = new THREE.Group(), geo = new THREE.PlaneGeometry(h * ar, h); for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(geo, i === 4 ? top : base); m.position.z = i * h * .012; g.add(m); }
+        g.scale.x = flip ? -1 : 1; g.position.set(...pos); g.rotation.y = ry; parent.add(g); };
+      badge(body, 3.3, [83.0, 23.5, 0], Math.PI / 2, false);
+      badge(body, 3.0, [31.9, 22.9, 35.01], 0, false); badge(body, 3.0, [31.9, 22.9, -35.01], Math.PI, true);   // heads toward the front on both fenders
+      wheels.forEach(w => badge(w, 1.7, [0, 0, /F/.test(w.name) ? -2.0 : -4.0], 0, false)); if (paused) draw(performance.now()); });
+    /* Ford oval on the trunk, right of the plate: black field, chrome rim and script like the real one (shape from Simple Icons, CC0) */
+    { const c = document.createElement('canvas'), x = c.getContext('2d'), k = 32; c.width = 24 * k; c.height = 9 * k; x.scale(k, k); x.translate(0, -7.5);
+      const gr = x.createLinearGradient(0, 7.5, 0, 16.5); gr.addColorStop(0, '#ffffff'); gr.addColorStop(.55, '#c3c9d0'); gr.addColorStop(1, '#eef1f4');
+      x.fillStyle = gr; x.beginPath(); x.ellipse(12, 12, 12, 4.5, 0, 0, 7); x.fill(); x.fillStyle = '#0c0d10'; x.fill(new Path2D(FORD));
+      const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+      const geo = new THREE.PlaneGeometry(3.5, 3.5 * 9 / 24), g = new THREE.Group(), top = std({map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .32, metalness: .4, roughness: .22, envMapIntensity: 1.6, alphaTest: .5}), rim = std({map: t, color: 0x8f959c, metalness: .6, roughness: .35, alphaTest: .5});
+      for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(geo, i === 4 ? top : rim); m.position.z = i * .035; g.add(m); }
+      g.position.set(-85.93, 32.9, 13); g.rotation.y = -Math.PI / 2 + .033; body.add(g); }
     onReady && onReady(); size(); if (paused) draw(performance.now());
   }, undefined, e => { const m = wrap.querySelector('[data-c3msg]'); if (m) m.textContent = 'Could not load the car'; console.warn(e); });
 
@@ -166,6 +188,6 @@ export function carView({canvas, wrap, state: S, paint = '#07080a', url = 'car.g
   new ResizeObserver(size).observe(wrap); size();
   renderer.setAnimationLoop(now => { if (paused) return; if (wrap.offsetParent && !document.hidden) { if (fly) fly(now); draw(now); } else last = now; });
   const setPaint = c => { const my = c === 'mystic';   // Mystic: the '96-only colour-shift paint
-    paintM.color.set(my ? '#2a1838' : c); paintM.metalness = my ? .75 : 0; paintM.iridescence = my ? 1 : 0; paintM.iridescenceIOR = 2.1; paintM.iridescenceThicknessRange = [380, 420]; paintM.needsUpdate = true; };
+    paintM.color.set(my ? '#2a1838' : c); paintM.metalness = my ? .75 : 0; paintM.iridescence = my ? 1 : 0; paintM.iridescenceIOR = 2.1; paintM.iridescenceThicknessRange = [380, 420]; paintM.needsUpdate = true; M.ledge.color.copy(paintM.color); };
   return {setPaint, view, draw, size, cam, ctl, renderer, scene, M, st, pause: v => { paused = v; }};
 }
