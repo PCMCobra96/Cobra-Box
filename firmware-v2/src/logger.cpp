@@ -2,18 +2,51 @@
 // 25 rows a second at wide open throttle. Opens straight into the tuner app or Excel.
 // The phone's Start log / End log buttons also write the same rows to a separate, short
 // log_NNNN.csv so the part you care about is one small file to send to the computer.
+//
+// v2.4: every write to the card happens in its own task (core 0, low priority). The main loop only builds the row
+// and puts it in a 64 KB queue. Before, the main loop wrote the card itself, and each write to a card that has
+// stopped answering (loose card or wire) waits 300-500 ms or more, over and over: the PCM readings fell from
+// 30 a second to about 1 until the box was restarted. Now a bad card costs log rows, never PCM readings.
 #include "box.h"
 #include <SPI.h>
 #include <SD.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/semphr.h>
+#include <freertos/message_buffer.h>
+#include <esp_heap_caps.h>
 
 namespace {
-bool sd_ok = false;
-File f, rd, clip;
+volatile bool sd_ok = false;
+File f, rd, clip;                    // f and clip: only touched while holding the card lock
 String cur, clip_name;
 uint32_t clip_t0 = 0;
 const char* HEADER = "time_s,rpm,mph,gear,tp_pct,load_pct,maf_gs,spark_deg,afr,wb_v,oil_psi,ect_f,iat_f,"
   "stft1,ltft1,stft2,ltft2,o2b1_v,o2b2_v,fuel_gph,mpg_inst,fuel_gal,fuel_sender_v,vbat,fan_lo,fan_hi,ac,alerts,tune_slot,g_long,g_lat,gps_mph,lat,lon,gps_sats,clutch,fuel_psi,imrc_cmd,imrc_v,knock_all,knock_ctl,loop";
-uint32_t last_row = 0, last_flush = 0, t0 = 0;
+uint32_t last_row = 0, t0 = 0;
+
+// ---- queue to the card task. First byte = kind: 'R' drive row, 'C' drive row + clip row,
+// 'A' one line for another file ("path\nheader\nline"), 'N' the same with the drive file's name put in front of the line.
+constexpr size_t QUEUE_BYTES = 64 * 1024, MSG_MAX = 900;
+MessageBufferHandle_t q = nullptr; StaticMessageBuffer_t q_ctl;
+SemaphoreHandle_t mx = nullptr;                              // the card lock
+volatile uint32_t rows_dropped = 0, slow_ms = 0;             // rows that didn't fit, slowest card write so far
+volatile uint8_t card_event = 0;                             // 1 = card stopped answering, 2 = card is back (told to the phone by log_loop)
+
+// Holds the card lock for a scope. ok = false: the card task is stuck in a slow write, try again later.
+struct Card {
+  bool ok;
+  explicit Card(uint32_t ms) { ok = mx && xSemaphoreTakeRecursive(mx, pdMS_TO_TICKS(ms)) == pdTRUE; }
+  ~Card() { if (ok) xSemaphoreGiveRecursive(mx); }
+};
+
+void send(char kind, const String& body) {
+  if (!q || !sd_ok) return;
+  static char m[MSG_MAX];                                    // main loop only
+  size_t n = min((size_t)body.length(), MSG_MAX - 1);
+  m[0] = kind; memcpy(m + 1, body.c_str(), n);
+  if (xMessageBufferSend(q, m, n + 1, 0) == 0) rows_dropped++;
+}
 
 String fmt(float v, int d = 1) { return isnan(v) ? String("") : String(v, d); }
 
@@ -27,38 +60,117 @@ String next_name(const char* stem = "drive") {
 }  // namespace
 
 // The card has gone missing on some boots (loose fit or a slow card): if the normal start fails, try again at a
-// slower SPI clock, and keep retrying every 30 s (and on Start log) so a reseated card is picked up without a restart.
-void log_begin_retry();
+// slower SPI clock. The card task keeps retrying every 30 s (and Start log does too), so a reseated card is picked
+// up without a restart.
 bool sd_try() {
   SD.end();
-  sd_ok = SD.begin(PIN_SD_CS);
-  if (!sd_ok) { SD.end(); sd_ok = SD.begin(PIN_SD_CS, SPI, 4000000); if (sd_ok) Serial.println("SD: found at the slow 4 MHz clock"); }
-  return sd_ok;
+  bool k = SD.begin(PIN_SD_CS);
+  if (!k) { SD.end(); k = SD.begin(PIN_SD_CS, SPI, 4000000); if (k) Serial.println("SD: found at the slow 4 MHz clock"); }
+  if (k && !SD.exists("/logs")) SD.mkdir("/logs");
+  sd_ok = k;
+  return k;
 }
 
-void log_begin() {
-  SPI.begin(PIN_SD_SCK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
-  if (!sd_try()) return;
-  if (!SD.exists("/logs")) SD.mkdir("/logs");
-  // v2: the drive file is opened when the PCM first answers (no more header-only files from bench power-ups).
-}
-
+namespace {
+// Everything below runs in the card task, holding the card lock.
 // Opens this power-up's drive_NNNN.csv the first time there is a row to write.
 bool open_drive_file() {
   if (f) return true;
-  if (!sd_ok) return false;
   cur = next_name();
   f = SD.open(cur, FILE_WRITE);
   if (!f) return false;
-  t0 = millis();
   f.println(HEADER);
   Serial.println("SD: logging this drive to " + cur);
   return true;
 }
 
+bool write_line(File& out, const char* line) { size_t n = strlen(line); return out.print(line) == n && out.print("\r\n") == 2; }
+
+bool append_line(char* body, bool with_drive) {
+  char* hdr = strchr(body, '\n'); if (!hdr) return true; *hdr++ = 0;
+  char* line = strchr(hdr, '\n'); if (!line) return true; *line++ = 0;
+  File s = SD.open(body, FILE_APPEND);
+  if (!s) return false;
+  if (s.size() == 0) write_line(s, hdr);
+  bool k = !with_drive || s.print(cur + ",") == cur.length() + 1;
+  k = write_line(s, line) && k;
+  s.close();
+  return k;
+}
+
+void card_lost() {
+  sd_ok = false;
+  if (f) f.close();
+  if (clip) clip.close();
+  f = File(); clip = File();
+  vTaskDelay(1);
+  SD.end();
+  card_event = 1;                                            // rows still in the queue are read and thrown away by card_task
+}
+
+void card_task(void*) {
+  static char m[MSG_MAX + 1];
+  uint32_t last_flush = 0, retry_ms = millis(); int bad = 0;
+  for (;;) {
+    size_t n = xMessageBufferReceive(q, m, MSG_MAX, pdMS_TO_TICKS(200));
+    vTaskDelay(1);                                           // core 0's idle task always gets a turn
+    if (!sd_ok) {
+      if (millis() - retry_ms > 30000) {
+        Card c(1000);
+        if (c.ok && !sd_ok && sd_try()) card_event = 2;
+        retry_ms = millis();
+      }
+      continue;
+    }
+    retry_ms = millis();
+    Card c(5000);
+    if (!c.ok) continue;
+    uint32_t t = millis(); bool good = true;
+    if (n) {
+      m[n] = 0;
+      if (m[0] == 'R' || m[0] == 'C') {
+        good = open_drive_file() && write_line(f, m + 1);
+        if (m[0] == 'C' && clip) good = write_line(clip, m + 1) && good;
+      } else good = append_line(m + 1, m[0] == 'N');
+    }
+    // Flush every second, and right away if the ignition is dropping, so a key-off never loses the log.
+    bool power_low = !isnan(live.vbat) && live.vbat < 9.0f;
+    if (f && (millis() - last_flush > 1000 || (n && power_low))) { vTaskDelay(1); f.flush(); if (clip) { vTaskDelay(1); clip.flush(); } last_flush = millis(); }
+    uint32_t took = millis() - t;
+    if (took > slow_ms) slow_ms = took;
+    // A good card takes 5-50 ms, now and then 200 ms. A write that fails, or 3 slow ones in a row, and then a card
+    // that can't find its own folder = it stopped answering: let go of it and look for it again every 30 s.
+    if (good && took < 280) { bad = 0; continue; }
+    vTaskDelay(1);                                           // a dead card is waited for without a break: let core 0 breathe
+    if (++bad >= (good ? 3 : 1) && !SD.exists("/logs")) { bad = 0; card_lost(); }
+    else if (!good && bad >= 5) { bad = 0; card_lost(); }    // the card answers but this file can't be written any more: start over
+  }
+}
+}  // namespace
+
+void log_begin() {
+  SPI.begin(PIN_SD_SCK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
+  mx = xSemaphoreCreateRecursiveMutex();
+  uint8_t* store = (uint8_t*)heap_caps_malloc(QUEUE_BYTES + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (store) q = xMessageBufferCreateStatic(QUEUE_BYTES, store, &q_ctl);
+  else q = xMessageBufferCreate(8 * 1024);
+  sd_try();
+  // v2: the drive file is opened when the PCM first answers (no more header-only files from bench power-ups).
+  if (q && mx) xTaskCreatePinnedToCore(card_task, "sdcard", 6144, nullptr, 1, nullptr, 0);
+}
+
+// The card, for the self-test and other files (same lock as the card task).
+bool log_card_lock(uint32_t ms) { return mx && xSemaphoreTakeRecursive(mx, pdMS_TO_TICKS(ms)) == pdTRUE; }
+void log_card_unlock() { xSemaphoreGiveRecursive(mx); }
+String log_card_status() {
+  return "slowest card write " + String((uint32_t)slow_ms) + " ms" + (rows_dropped ? ", " + String((uint32_t)rows_dropped) + " rows lost" : String(""));
+}
+
 // Start log: opens log_NNNN.csv. Returns the file name, or "" if no card.
 String log_clip_start() {
-  if (!sd_ok) { log_begin_retry(); if (!sd_ok) return ""; }
+  Card c(1500);
+  if (!c.ok) return "";
+  if (!sd_ok && !sd_try()) return "";
   if (clip) clip.close();
   clip_name = next_name("log");
   clip = SD.open(clip_name, FILE_WRITE);
@@ -71,32 +183,30 @@ String log_clip_start() {
 
 // End log: closes it and returns its name so the phone can offer to send it.
 String log_clip_stop() {
-  if (!clip) { live.clip_on = false; return ""; }
-  clip.close(); live.clip_on = false;
+  live.clip_on = false;
+  // Let the last rows reach the card first (they are normally written within a few ms).
+  for (uint32_t t = millis(); q && !xMessageBufferIsEmpty(q) && millis() - t < 500; ) delay(5);
+  Card c(1500);
+  if (!c.ok || !clip) return "";
+  clip.close();
   return clip_name.substring(6);
 }
 
 float log_clip_secs() { return live.clip_on ? (millis() - clip_t0) / 1000.0f : 0; }
 
-void log_begin_retry() {
-  if (sd_ok) return;
-  SPI.begin(PIN_SD_SCK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
-  if (!sd_try()) return;
-  if (!SD.exists("/logs")) SD.mkdir("/logs");
-  if (f) f.close();
-  f = File(); cur = "";
-  Serial.println("SD: card found again"); ble_evt("msg:SD card found, logging again");
-}
-
 void log_loop() {
-  static uint32_t retry_ms = 0;
-  if (!sd_ok && millis() - retry_ms > 30000) { retry_ms = millis(); log_begin_retry(); }
+  if (card_event) {
+    uint8_t e = card_event; card_event = 0;
+    if (e == 1) { live.clip_on = false; Serial.println("SD: the card stopped answering");
+      ble_evt("obd:SD card stopped answering, so logging is paused. PCM readings keep going. Check the card and its wires; the box looks for it again every 30 s"); }
+    else { Serial.println("SD: card found again"); ble_evt("msg:SD card found, logging again"); }
+  }
   if (!sd_ok) return;
   uint32_t now = millis();
   uint32_t period = live.wot ? 40 : 100;
-  if (!f && !(live.obd_ok_ms && open_drive_file())) return;
   if (now - last_row >= period && live.obd_ok_ms) {
     last_row = now;
+    if (!t0) t0 = now;
     String r;
     r.reserve(200);
     r += String((now - t0) / 1000.0f, 2); r += ',';
@@ -118,47 +228,31 @@ void log_loop() {
     r += ','; if (live.imrc_cmd >= 0) r += live.imrc_cmd; r += ','; r += fmt(live.imrc_v, 2);
     r += ','; if (live.knock_all >= 0) r += live.knock_all; r += ','; if (live.knock_ctl >= 0) r += live.knock_ctl;   // 8-bit counters, they wrap
     r += ','; if (live.fuel_loop >= 0) r += live.fuel_loop;   // 1 = closed loop
-    f.println(r);
-    if (clip) clip.println(r);
+    send(live.clip_on ? 'C' : 'R', r);
   }
-  // Flush every second, and right away if the ignition is dropping, so a key-off never loses the log.
-  bool power_low = !isnan(live.vbat) && live.vbat < 9.0f;
-  if (now - last_flush > 1000 || power_low) { last_flush = now; f.flush(); if (clip) clip.flush(); }
 }
 
 // Upshifts and downshifts. Downshifts add the target RPM and the rev-match score.
 void log_shift(bool up) {
-  if (!sd_ok) return;
-  File s = SD.open("/logs/shifts.csv", FILE_APPEND);
-  if (!s) return;
-  if (s.size() == 0) s.println("drive,time_s,type,from_gear,to_gear,rpm,mph,target_rpm,match_score");
+  char l[160]; float t = (millis() - t0) / 1000.0f;
   if (up)
-    s.printf("%s,%.1f,up,%d,%d,%.0f,%.1f,,\n", cur.c_str(), (millis() - t0) / 1000.0f,
-             live.shift_from, live.shift_to, live.shift_rpm, live.shift_mph);
+    snprintf(l, sizeof l, "%.1f,up,%d,%d,%.0f,%.1f,,", t, live.shift_from, live.shift_to, live.shift_rpm, live.shift_mph);
   else
-    s.printf("%s,%.1f,down,%d,%d,%.0f,,%.0f,%.0f\n", cur.c_str(), (millis() - t0) / 1000.0f,
-             live.ds_from, live.ds_to, live.ds_rpm, live.ds_target, live.ds_score);
-  s.close();
+    snprintf(l, sizeof l, "%.1f,down,%d,%d,%.0f,,%.0f,%.0f", t, live.ds_from, live.ds_to, live.ds_rpm, live.ds_target, live.ds_score);
+  send('N', String("/logs/shifts.csv\ndrive,time_s,type,from_gear,to_gear,rpm,mph,target_rpm,match_score\n") + l);
 }
 
 void log_run() {
-  if (!sd_ok) return;
-  File s = SD.open("/logs/runs.csv", FILE_APPEND);
-  if (!s) return;
-  if (s.size() == 0) s.println("drive,time_s,quick,60ft,0_30,0_60,0_100,eighth_et,eighth_mph,quarter_et,quarter_mph,30_70,launch_rpm,clutch_slip_s,wheelspin_s,launch_min_rpm,launch_score,iat_f,ect_f,launch_peak_g,timed_by");
+  const char* hdr = ("drive,time_s,quick,60ft,0_30,0_60,0_100,eighth_et,eighth_mph,quarter_et,quarter_mph,30_70,launch_rpm,clutch_slip_s,wheelspin_s,launch_min_rpm,launch_score,iat_f,ect_f,launch_peak_g,timed_by");
   auto v = [](float x, int d) { return isnan(x) ? String("") : String(x, d); };
-  s.println(cur + "," + String((millis() - t0) / 1000.0f, 1) + "," + String(live.quick_run ? 1 : 0) + "," + v(live.t_60ft, 2) + "," + v(live.t_0_30, 2) + "," + v(live.t_0_60, 2) + "," +
+  send('N', String("/logs/runs.csv\n") + hdr + "\n" + String((millis() - t0) / 1000.0f, 1) + "," + String(live.quick_run ? 1 : 0) + "," + v(live.t_60ft, 2) + "," + v(live.t_0_30, 2) + "," + v(live.t_0_60, 2) + "," +
             v(live.t_0_100, 2) + "," + v(live.t_eighth, 2) + "," + v(live.mph_eighth, 1) + "," + v(live.t_quarter, 2) + "," +
             v(live.mph_quarter, 1) + "," + v(live.t_30_70, 2) + "," +
             v(live.ln_rpm, 0) + "," + v(live.ln_slip, 2) + "," + v(live.ln_spin, 2) + "," + v(live.ln_min_rpm, 0) + "," + v(live.ln_score, 0) + "," + v(live.iat_f, 0) + "," + v(live.ect_f, 0) + "," + v(live.ln_peak_g, 2) + "," + (live.run_src == 2 ? "gps" : live.run_src == 1 ? "g_sensor_blend" : "pcm"));
-  s.close();
 }
 
 void log_pull() {
-  if (!sd_ok) return;
-  File s = SD.open("/logs/pulls.csv", FILE_APPEND);
-  if (!s) return;
-  if (s.size() == 0) s.println("drive,time_s,tune_slot,secs,rpm_lo,rpm_hi,afr_richest,afr_leanest,spark_lo,spark_hi,iat_max_f,oil_min_psi,upshifts,short_shifts,fuel_psi_min,fuel_psi_max");
+  const char* hdr = ("drive,time_s,tune_slot,secs,rpm_lo,rpm_hi,afr_richest,afr_leanest,spark_lo,spark_hi,iat_max_f,oil_min_psi,upshifts,short_shifts,fuel_psi_min,fuel_psi_max");
   auto v = [](float x, int d) { return isnan(x) ? String("") : String(x, d); };
   // Upshifts in this pull, e.g. "1-2@6420/6500 2-3@5600/6500" (actual RPM / target RPM)
   String shifts;
@@ -166,28 +260,25 @@ void log_pull() {
     if (i) shifts += ' ';
     shifts += String(live.ps_from[i]) + "-" + String(live.ps_from[i] + 1) + "@" + String(live.ps_rpm[i], 0) + "/" + String(live.ps_target[i], 0);
   }
-  s.println(cur + "," + String((millis() - t0) / 1000.0f, 1) + "," + String(settings.tune_slot) + "," + v(live.pull_secs, 1) + "," +
+  send('N', String("/logs/pulls.csv\n") + hdr + "\n" + String((millis() - t0) / 1000.0f, 1) + "," + String(settings.tune_slot) + "," + v(live.pull_secs, 1) + "," +
             v(live.pull_rpm_lo, 0) + "," + v(live.pull_rpm_hi, 0) + "," + v(live.pull_afr_rich, 2) + "," + v(live.pull_afr_lean, 2) + "," +
             v(live.pull_spk_lo, 1) + "," + v(live.pull_spk_hi, 1) + "," + v(live.pull_iat_hi, 0) + "," + v(live.pull_oil_lo, 0) + "," + shifts + "," + String(live.ps_short) + "," + v(live.pull_fp_lo, 1) + "," + v(live.pull_fp_hi, 1));
-  s.close();
 }
 
 // Fill-ups, for the phone's fuel history. unix_time comes from the phone (the box has no clock).
 void log_fill(uint32_t unix_time, float gal, float price, float miles, float mpg_pump, float mpg_box) {
-  if (!sd_ok) return;
-  bool fresh = !SD.exists("/logs/fills.csv");
-  File s = SD.open("/logs/fills.csv", FILE_APPEND);
-  if (!s) { Serial.println("FILLS: could not open /logs/fills.csv"); return; }
-  if (fresh || s.size() == 0) s.println("unix_time,gallons,price_per_gal,miles,mpg_pump,mpg_box_counted");
+  if (!sd_ok) { Serial.println("FILLS: no SD card, fill-up not saved to the card"); return; }
   auto v = [](float x, int d) { return isnan(x) ? String("") : String(x, d); };
-  size_t w = s.println(String(unix_time) + "," + v(gal, 3) + "," + v(price > 0 ? price : NAN, 3) + "," + v(miles, 1) + "," + v(mpg_pump, 2) + "," + v(mpg_box, 2));
-  s.flush(); Serial.printf("FILLS: wrote %u bytes, file now %u bytes\n", (unsigned)w, (unsigned)s.size());
-  s.close();
+  send('A', "/logs/fills.csv\nunix_time,gallons,price_per_gal,miles,mpg_pump,mpg_box_counted\n" +
+            String(unix_time) + "," + v(gal, 3) + "," + v(price > 0 ? price : NAN, 3) + "," + v(miles, 1) + "," + v(mpg_pump, 2) + "," + v(mpg_box, 2));
 }
 
 String log_fill_rows(int max_rows) {
   String out;
-  if (!sd_ok) return out;
+  // A fill-up saved a moment ago may still be in the queue: give it half a second to reach the card.
+  for (uint32_t t = millis(); sd_ok && q && !xMessageBufferIsEmpty(q) && millis() - t < 500; ) delay(5);
+  Card c(1500);
+  if (!c.ok || !sd_ok) return out;
   File s = SD.open("/logs/fills.csv", FILE_READ);
   if (!s) { Serial.println("FILLS: no /logs/fills.csv"); return out; }
   Serial.printf("FILLS: reading %u bytes\n", (unsigned)s.size());
@@ -205,12 +296,13 @@ String log_fill_rows(int max_rows) {
   return out;
 }
 
-String log_current_name() { return cur; }
+String log_current_name() { Card c(50); return c.ok ? cur : String(""); }
 bool log_sd_ok() { return sd_ok; }
 
 String log_list() {
   String out;
-  if (!sd_ok) return out;
+  Card c(1500);
+  if (!c.ok || !sd_ok) return out;
   File dir = SD.open("/logs");
   for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
     if (!e.isDirectory()) { out += e.name(); out += ','; out += (uint32_t)e.size(); out += ';'; }
@@ -220,7 +312,8 @@ String log_list() {
 }
 
 bool log_open_read(const String& name) {
-  if (!sd_ok || name.indexOf("..") >= 0) return false;
+  Card c(1500);
+  if (!c.ok || !sd_ok || name.indexOf("..") >= 0) return false;
   if (f) f.flush();
   if (clip) clip.flush();
   if (rd) rd.close();
@@ -229,14 +322,16 @@ bool log_open_read(const String& name) {
 }
 
 int log_read_chunk(uint8_t* buf, int max) {
-  if (!rd) return 0;
+  Card c(3000);
+  if (!c.ok || !rd) return 0;
   int n = rd.read(buf, max);
   if (n <= 0) { rd.close(); return 0; }
   return n;
 }
 
 bool log_delete(const String& name) {
-  if (!sd_ok || name.indexOf("..") >= 0 || ("/logs/" + name) == cur || (live.clip_on && ("/logs/" + name) == clip_name)) return false;
+  Card c(1500);
+  if (!c.ok || !sd_ok || name.indexOf("..") >= 0 || ("/logs/" + name) == cur || (live.clip_on && ("/logs/" + name) == clip_name)) return false;
   return SD.remove("/logs/" + name);
 }
 
@@ -294,7 +389,8 @@ bool fuel_avg(const String& path, bool from_end, float& out) {
 }  // namespace
 
 bool log_fuel_scan(float& v_first, String& n_first, float& v_last, String& n_last, String& note) {
-  if (!sd_ok) { note = "no SD card"; return false; }
+  Card c(1500);
+  if (!c.ok || !sd_ok) { note = "no SD card"; return false; }
   if (f) f.flush();
   int nums[200]; int n = 0;
   File dir = SD.open("/logs");

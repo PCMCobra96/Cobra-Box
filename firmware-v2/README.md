@@ -98,9 +98,24 @@ grabs the jack's device through the hub and the two hosts keep knocking it off. 
   instead of the old OBD board text. The box still looks for a serial OBD board on GPIO17/18.
 - The car test's "no adapter" fail says the same.
 
+## v2.4 (Dec 22): the SD card can no longer slow the PCM readings
+
+Dec 22 report: 30 readings a second fell to 1 after a few minutes of driving, with only "PCM answering, 1 readings a
+second" in the list. The simulator gives exactly that when every pass of the main loop is held up 600-900 ms while the
+adapter answers normally; lost replies on the USB side look different ("adapter stopped answering ATI"). The one part of
+the loop that waits that long is a drive-log write to an SD card that has stopped answering (300-500 ms each, several per
+pass, never given up). The card had already gone missing on earlier boots. Not yet proven on the car.
+
+- Logs are written by their own task from a 64 KB queue; the main loop never waits for the card. A card that stops
+  answering is let go, the phone is told, and the box looks for it again every 30 s.
+- Loose sensor (Qwiic) cable: three slow passes in a row and the sensors are left alone for 3 s, then the bus restarts.
+- The main loop times each part. The slowest one is in Box status, and the phone is told when one keeps holding it up.
+- "PCM readings are slow" says how many answers and timeouts there were, so a slow box and a slow adapter look different.
+- `test/sim/run.sh` also runs the real logger against a card that dies mid-drive and comes back.
+
 ## v2.5: knock counters and fuel loop in the drive logs
 
-(v2.4 is the boost sensor version, still in review.) Three columns added at the end of every drive / log CSV: knock_all and knock_ctl (PCM RAM 0x13FC / 0x13FD, 8-bit, they
+Includes everything in v2.4. Three columns added at the end of every drive / log CSV: knock_all and knock_ctl (PCM RAM 0x13FC / 0x13FD, 8-bit, they
 wrap; empty when the bin does not have them), and loop (OBD PID 03: 1 = closed loop, 0 = open loop). In open loop this PCM
 reports its planned enrichment as fuel trim, so the report needs loop to tell the two apart. The log report (analyzer.js) reads them. Not flashed yet.
 

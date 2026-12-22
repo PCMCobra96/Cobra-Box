@@ -55,6 +55,7 @@ class String {
   String& operator+=(const char* o) { s += o; return *this; }
   String& operator+=(char c) { s += c; return *this; }
   String& operator+=(int v) { s += std::to_string(v); return *this; }
+  String& operator+=(unsigned v) { s += std::to_string(v); return *this; }
   std::string::const_iterator begin() const { return s.begin(); }
   std::string::const_iterator end() const { return s.end(); }
 };

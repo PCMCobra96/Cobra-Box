@@ -378,7 +378,14 @@ int main(int argc, char** argv) {
   A.powered = true; run_for(40000);
   check(live.obd_hz > 10, "found once the key is on");
 
-  printf("17. Misfire counters and the IMRC fault timer\n");
+  printf("17. The box itself is held up 700 ms at a time (Dec 22: SD card stopped answering), adapter fine\n");
+  fresh(); sim_usb = true; A.obdlink = true; A.def_baud = A.baud = 115200; obd_begin(); run_for(60000);
+  check(live.obd_hz > 10 && !phone_has("readings are slow"), "no slow line while all is well");
+  for (int i = 0; i < 90; i++) { obd_loop(); advance(700); }
+  check(live.obd_hz <= 2, "readings fall to about 1 a second");
+  check(phone_has("readings are slow") && phone_has("0 timeouts") && phone_has("the box is asking too slowly"), "phone told it is the box, not the adapter");
+
+  printf("18. Misfire counters and the IMRC fault timer\n");
   fresh(); ram["1684"] = "03000000"; ram["1500"] = "05190000"; ram["1514"] = "7C000100"; obd_begin(); run_for(25000);
   {
     auto sum = [] { uint32_t t = 0; for (uint32_t v : live.mis_total) t += v; return t; };
