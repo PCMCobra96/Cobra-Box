@@ -590,7 +590,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 <script>
 // Self-update: a plain refresh is enough. version.json is fetched fresh (never cached); if it names a
 // newer version than this copy, the page reloads itself at ?v=<new>, which the phone has never cached.
-const APP_V=46;
+const APP_V=47;
 (function(){
   try{
     const q=new URLSearchParams(location.search), seen=+q.get('v')||0;
@@ -738,6 +738,13 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&!cCmd) a
 const liveSt={n:0,bad:0,err:'',ch:null,t:0,poll:0};
 // Debug: show how many live messages arrived right in the status pill (page v4).
 setInterval(()=>{ if(cCmd&&document.body.classList.contains('on')) $('connTxt').textContent='Connected'+(liveSt.n&&lastA.oh!=null?' · PCM '+lastA.oh+'/s':' · '+liveSt.n)+(lastA.qh===2?' · QH log':lastA.qh===1?' · QH':'')+(liveSt.poll?' · rd':''); },1000);
+// PCM readings at 5 a second or less for 10 s with the engine running: ask the box for its status by itself (at most every
+// 2 minutes) and put it in the ⚠ list, so there is nothing to tap while driving. Few messages too = the box itself is held up.
+const slowSt={s:0,at:0,asked:0,rate:0,hist:[]};
+setInterval(()=>{ const now=performance.now(), h=slowSt.hist; h.push([now,liveSt.n]); if(h.length>11) h.shift();
+  const slow=cCmd&&!document.hidden&&lastA.oh!=null&&lastA.oh<=5&&lastA.rpm>300; slowSt.s=slow?slowSt.s+1:0;
+  if(slowSt.s<10||(slowSt.at&&now-slowSt.at<120000)) return;
+  slowSt.at=slowSt.asked=now; slowSt.rate=Math.max(0,(liveSt.n-h[0][1])/((now-h[0][0])/1000)); cmd('status',true); },1000);
 function onLiveRaw(v){
   try{ const u=v instanceof DataView?new Uint8Array(v.buffer,v.byteOffset,v.byteLength):new Uint8Array(v);
        liveSt.n++; onLivePiece(new TextDecoder().decode(u)); }
@@ -766,13 +773,13 @@ function saveNum(id,c,lo,hi,whole){ const t=String(val(id)).trim(), v=Number(t);
 function saveWb(){ const a=Number(String(val('wbs')).trim()), b=Number(String(val('wbo')).trim());
   if(!String(val('wbs')).trim()||!String(val('wbo')).trim()||!isFinite(a)||!isFinite(b)||a<=0||a>1){ toast('Type both numbers, like 0.1621 and 0.499'); return; } cmd('wb '+a+' '+b); }
 function oilCal(){ const p=parseFloat(val('oilIn')); if(!(p>=0&&p<=150)){ toast('Type what the oil gauge reads, like 45'); return; } cmd('oil cal '+p); }
-function cmd(t){
+function cmd(t,auto){
   if(!cCmd){toast('Not connected: tap Connect at the top first'); if(tapBtn&&performance.now()-tapAt<1500){ ackBtn=tapBtn; btnDone(false); } return Promise.resolve()}
   const b=new TextEncoder().encode(t);
   // Music buttons skip the line and don't wait for the box to answer: the box presses the key as soon as it hears it.
   if(t.startsWith('media ')&&cCmd.writeValueWithoutResponse){ cCmd.writeValueWithoutResponse(b).catch(()=>cCmd&&cCmd.writeValue(b).catch(e=>err('Send failed: '+errTxt(e)))); return Promise.resolve(); }
   // Buttons say what happened: the box answers every button command, so no answer in 3 s is shown too.
-  const quiet=/^(hi$|time|loc|win |list$|fills$|get |allstop)/.test(t);
+  const quiet=auto||/^(hi$|time|loc|win |list$|fills$|get |allstop)/.test(t);
   if(!quiet){ toast('Sending: '+t); clearTimeout(ackT);
     btnDone(null); if(tapBtn&&performance.now()-tapAt<1500){ ackBtn=tapBtn; ackBtn.classList.add('busy'); }
     ackT=setTimeout(()=>{ toast('The box did not answer "'+t+'"'); connLog('no answer to "'+t+'"'); btnDone(false); },3000); }
@@ -1503,6 +1510,10 @@ function onEvt(t){
   else if(t.startsWith('fills_end:')){ if(!fillCollect) fillRows=[]; fillCollect=false; renderFills(t.slice(10)); }
   else if(t.startsWith('dtc:')) showDtc(t.slice(4));
   else if(t.startsWith('mark:')) toast('Mark '+t.slice(5));
+  else if(/^msg:SD (ok|MISSING) /.test(t)){   // Box status: too long for a toast, so it goes in the ⚠ list where it can be read and screenshotted
+    const a=slowSt.asked&&performance.now()-slowSt.asked<8000; slowSt.asked=0;
+    err((a?'PCM readings are slow. The box sends the phone '+slowSt.rate.toFixed(0)+' messages a second (about 30 or more is normal). ':'')+'Box status: '+t.slice(4));
+    if(!a) toast('Box status is in the ⚠ list'); }
   else if(t.startsWith('msg:')) toast(t.slice(4));
   else if(t.startsWith('err:')) err('Box could not: '+t.slice(4));
 }
