@@ -124,6 +124,10 @@ void cmd_handle(String cmd, bool from_phone) {
     evt("msg:" + m + ": " + String(settings.oil_v0, 2) + " V = 0 psi, " + String(settings.oil_k, 1) + " psi per volt");
     return;
   }
+  // "wb tap on|off": wideband output wired to the box itself, for cars whose PCM can't read it
+  if (cmd == "wb tap on" || cmd == "wb tap off") {
+    settings.wb_tap = cmd == "wb tap on"; settings_save(); evt(settings.wb_tap ? "msg:Wideband: using the wire into the box" : "msg:Wideband: from the PCM only"); return;
+  }
   // Boost sensor on the fuel pressure input (rev A plug pin 11): "boost on|off", "boost zero" (engine off), "boost max <psi>" (0 = none)
   if (cmd == "boost on" || cmd == "boost off") {
     settings.boost = cmd == "boost on"; live.map_psia = live.boost_psi = live.fuel_psi = NAN; settings_save();

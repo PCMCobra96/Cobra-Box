@@ -110,6 +110,7 @@ void settings_load() {
   // Move the old 100 psi default over once, unless the scale was already matched to the gauge.
   bool oil_mig = prefs.getUChar("oilmig", 0) < 1;
   if (oil_mig && isnan(settings.oil_cv) && fabsf(settings.oil_k - 25.0f) < 0.01f) { settings.oil_k = OIL_K_DEFAULT; settings.oil_v0 = 0.5f; }
+  settings.wb_tap = prefs.getBool("wbtap", false);
   settings.boost = prefs.getBool("boost", false); settings.boost_max = prefs.getFloat("boostmax", 0);
   settings.baro_psia = prefs.getFloat("baro", BARO_SEA_PSIA);
   settings.obd_safe = prefs.getBool("obdsafe", false);
@@ -149,6 +150,7 @@ void settings_save() {
   prefs.putFloat("oildiv", settings.oil_div);
   prefs.putFloat("oilv0", settings.oil_v0); prefs.putFloat("oilk", settings.oil_k);
   prefs.putFloat("oilcv", settings.oil_cv); prefs.putFloat("oilcp", settings.oil_cp);
+  prefs.putBool("wbtap", settings.wb_tap);
   prefs.putBool("boost", settings.boost); prefs.putFloat("boostmax", settings.boost_max); prefs.putFloat("baro", settings.baro_psia);
   prefs.putBool("obdsafe", settings.obd_safe);
   prefs.putBool("obdstrm", settings.obd_stream);
