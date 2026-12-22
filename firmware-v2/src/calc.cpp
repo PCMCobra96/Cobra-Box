@@ -423,9 +423,10 @@ void calc_loop() {
     if (fresh && live.imrc_cmd == 0 && live.imrc_pos == 1 && now - cmd_since > 3000) miss = true;
     set(AL_IMRC, miss, 500);
   }
+  set(AL_MISFIRE, running && live.mis_cyl > 0, 0);
   // Oil change due: shown with the engine running so it's seen at the start of a drive.
   set(AL_OIL_DUE, running && (settings.odo_mi - settings.oil_at_mi) >= settings.oil_interval_mi, 3000);
-  if (live.alert_test_until && (int32_t)(live.alert_test_until - now) > 0) a = 0x1FFF; else live.alert_test_until = 0;
+  if (live.alert_test_until && (int32_t)(live.alert_test_until - now) > 0) a = 0x3FFF; else live.alert_test_until = 0;
   live.alerts = a;
 
   // ---- Learn the torque curve (G sensor, full throttle, 2nd-4th so 1st-gear wheelspin stays out) ----

@@ -106,6 +106,7 @@ const char SLOTS[] = "RMLRMLRMO";
 const uint8_t OTHERS[] = {0x11, 0x10, 0x11, 0x04, 0x11, 0x0E, 0x11, 0x05, 0x0F, 0x03, 0x06, 0x07, 0x08, 0x09, 0x14, 0x18};
 const uint8_t WOT_OTHERS[] = {0x11, 0x10, 0x0E};
 int slot_i = 0, other_i = 0;
+uint32_t last_mis_ms = 0;
 uint32_t last_dmr_ms = 0; int dmr_fail = 0; bool dmr_got = false;
 uint32_t last_probe_ms = 0; int probe_fails = 0;
 int dtc_req = 0;                     // 1 read, 2 clear
@@ -300,6 +301,26 @@ bool decode_dmr(const char* r, uint16_t addr, uint8_t* out) {
   return true;
 }
 
+// Misfire counters. The PCM adds them up over a block of about 1,000 engine turns, then starts again from zero, so a
+// count that went up adds the difference and a count that went down adds what the new block has so far. The first look
+// only sets the starting point: right after a start the PCM can still show the last drive's numbers.
+constexpr uint16_t MIS_RAM = 0x1508, MIS_CHECKED_RAM = 0x1500;
+constexpr int MIS_ALERT = 10;                  // on one cylinder within the current and the previous minute
+int mis_last[8] = {-1, -1, -1, -1, -1, -1, -1, -1}, mis_checked_last = -1;
+int mis_cur[8] = {0}, mis_prev[8] = {0}; uint32_t mis_min_ms = 0;
+int counted_since(int& last, int v) { int add = last < 0 ? 0 : v >= last ? v - last : v; last = v; return add; }
+void mis_word(int cyl, uint16_t v) {           // cyl 0-7
+  if (v > 2000) return;                        // more than a block holds: not a counter in this PCM's program
+  int add = counted_since(mis_last[cyl], v);
+  live.mis_total[cyl] += add; mis_cur[cyl] += add;
+}
+void mis_update(uint32_t now) {
+  if (now - mis_min_ms > 60000) { mis_min_ms = now; for (int i = 0; i < 8; i++) { mis_prev[i] = mis_cur[i]; mis_cur[i] = 0; } }
+  int worst = 0;
+  for (int i = 1; i < 8; i++) if (mis_cur[i] + mis_prev[i] > mis_cur[worst] + mis_prev[worst]) worst = i;
+  live.mis_cyl = mis_cur[worst] + mis_prev[worst] >= MIS_ALERT ? worst + 1 : 0;
+}
+
 bool dmr_apply(uint16_t addr, const char* r) {
   uint8_t b[4];
   if (!decode_dmr(r, addr, b)) return false;
@@ -307,6 +328,13 @@ bool dmr_apply(uint16_t addr, const char* r) {
     case 0x1014: flags_1016(b[2], b[3]); break;                                   // 0x1016, 0x1017
     case 0x0482: imrc_word(b[0] | (b[1] << 8)); break;                            // IMRC position A/D
     case 0x0952: live.imrc_fault = ((b[0] >> 7) & 1) | (((b[2] >> 7) & 1) << 1); break;   // 0x0952 / 0x0954 bit 7
+    case 0x1684: live.imrc_timer_s = b[0] / 8.0f; break;                          // IMRC fault timer
+    case MIS_CHECKED_RAM: live.mis_checked += counted_since(mis_checked_last, b[0] | (b[1] << 8)); break;
+    case MIS_RAM: case MIS_RAM + 4: case MIS_RAM + 8: case MIS_RAM + 12: {        // two cylinders per read
+      int c = (addr - MIS_RAM) / 2;
+      mis_word(c, b[0] | (b[1] << 8)); mis_word(c + 1, b[2] | (b[3] << 8));
+      break;
+    }
     case 0x13FC: live.knock_all = b[0]; live.knock_ctl = b[1]; break;             // knock counters (bin 1f+)
     case 0x01A4: iegr_raw(b[0] | (b[1] << 8)); break;                             // wideband volts x12800
     case 0x1088:                                                                  // battery volts x16
@@ -485,9 +513,18 @@ void plan() {
   if (now - last_dmr_ms > (dmr_fail >= 5 ? 60000u : 3000u)) {
     last_dmr_ms = now; dmr_got = false;
     push("ATSHC410F1", "OK", 600, K_HDR);
-    for (uint16_t a : {0x1014, 0x0482, 0x0952, 0x13FC, 0x01A4, 0x1088}) push_dmr(a);
+    for (uint16_t a : {0x1014, 0x0482, 0x0952, 0x1684, 0x13FC, 0x01A4, 0x1088}) push_dmr(a);
     push("ATSH616AF1", "OK", 600, K_HDR);
     push("", "", 0, K_BATCH_END);
+    return;
+  }
+  // Misfire counters every 10 s, where the PCM's monitor runs. Never at full throttle: RPM has to stay fast there.
+  mis_update(now);
+  if (dmr_fail == 0 && !live.wot && live.rpm > 500 && live.rpm < 2600 && now - last_mis_ms > 10000) {
+    last_mis_ms = now;
+    push("ATSHC410F1", "OK", 600, K_HDR);
+    for (uint16_t a : {0x1500, 0x1508, 0x150C, 0x1510, 0x1514}) push_dmr(a);
+    push("ATSH616AF1", "OK", 600, K_HDR);
     return;
   }
   char slot = SLOTS[slot_i]; slot_i = (slot_i + 1) % (sizeof(SLOTS) - 1);
@@ -589,6 +626,8 @@ static void sync_link() {
 
 // ================================================================ public
 void obd_begin() {
+  for (int& v : mis_last) v = -1;
+  mis_checked_last = -1;
   ring = (Ex*)heap_caps_malloc(sizeof(Ex) * RING, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!ring) ring = (Ex*)malloc(sizeof(Ex) * RING);
   U.setRxBufferSize(2048);

@@ -148,6 +148,12 @@ struct Live {
   bool imrc_dmr_ok = false;        // the PCM answers memory reads
   uint32_t imrc_ok_ms = 0;
   float imrc_open_rpm = NAN;       // RPM when the plates last read open after a command
+  float imrc_timer_s = NAN;        // the PCM's own fault timer (RAM 0x1684, 1/8 s steps): it sets the fault at 5 s
+  // Misfires per cylinder as the PCM counts them (RAM 0x1508.., read-only), added up since the box started.
+  // Its monitor starts several minutes after the engine and only looks between 500 and 2,500 rpm.
+  uint32_t mis_checked = 0;        // cylinder firings the PCM has checked
+  uint32_t mis_total[8] = {0, 0, 0, 0, 0, 0, 0, 0};   // cylinder 1 first
+  int mis_cyl = 0;                 // cylinder with a steady misfire right now, 0 = none
   int imrc_opens = 0, imrc_misses = 0;   // this drive: commands that opened, and ones where the plates didn't follow
    // "alert test" from the phone: show every alert for a few seconds
   // Upshifts made during the last full-throttle pull (short-shift report)
@@ -171,7 +177,8 @@ enum : uint16_t { AL_LEAN_WOT = 1, AL_OIL_LOW = 2, AL_ECT_HOT = 4, AL_VOLT = 8,
                   AL_WB_DEAD = 512,    // wideband signal stuck at a rail
                   AL_FP_DROP = 1024,   // fuel pressure fell over 5 psi during a full-throttle pull (pump or feed can't keep up)
                   AL_IMRC = 2048,      // IMRC plates not following the PCM's open/close command
-                  AL_OIL_DUE = 4096 }; // oil change due (miles since the last change >= the interval)
+                  AL_OIL_DUE = 4096,   // oil change due (miles since the last change >= the interval)
+                  AL_MISFIRE = 8192 }; // the PCM counted 10 or more misfires on one cylinder in the last minute or two
 constexpr uint16_t AL_RED = AL_LEAN_WOT | AL_OIL_LOW | AL_ECT_HOT | AL_FP_DROP;
 extern Live live;
 

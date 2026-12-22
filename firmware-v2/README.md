@@ -103,3 +103,8 @@ grabs the jack's device through the hub and the two hosts keep knocking it off. 
 (v2.4 is the boost sensor version, still in review.) Three columns added at the end of every drive / log CSV: knock_all and knock_ctl (PCM RAM 0x13FC / 0x13FD, 8-bit, they
 wrap; empty when the bin does not have them), and loop (OBD PID 03: 1 = closed loop, 0 = open loop). In open loop this PCM
 reports its planned enrichment as fuel trim, so the report needs loop to tell the two apart. The log report (analyzer.js) reads them. Not flashed yet.
+
+Engine health, same version: every 10 s, between 500 and 2,600 rpm and never at full throttle, the box reads the PCM's
+own misfire counters (RAM 0x1508 to 0x1517, one 16-bit word per cylinder, and 0x1500 = firings checked) and adds them up
+since power-on. 10 or more on one cylinder in the last minute or two raises the amber misfire alert (8192). The IMRC
+fault timer (0x1684, 1/8 s steps, fault at 5 s) joined the 3 s memory batch. All reads, nothing is written.

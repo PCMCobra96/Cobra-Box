@@ -61,6 +61,7 @@ std::string sp(const std::string& hex) {    // "410C0BB8" -> "41 0C 0B B8" when 
 }
 void reset_defaults() { A.echo = true; A.spaces = true; A.headers = false; A.hdr = "616AF1"; A.proto = 0; A.baud = A.def_baud; }
 
+std::map<std::string, std::string> ram;   // PCM memory the scenarios can change
 std::string pcm_answer(const std::string& req, uint32_t& ms) {
   // req = hex without spaces, possibly with a trailing response-count digit
   std::string r = req;
@@ -80,7 +81,7 @@ std::string pcm_answer(const std::string& req, uint32_t& ms) {
   if (mode == "23") {
     if (A.hdr != "C410F1") { ms = 200; return "NO DATA"; }
     std::string addr = r.substr(4, 4);
-    static std::map<std::string, std::string> m = {{"1014", "0000140100000000"}, {"0482", "00200000"}, {"0952", "00000000"},
+    auto& m = ram; if (m.empty()) m = {{"1014", "0000140100000000"}, {"0482", "00200000"}, {"0952", "00000000"},
       {"13FC", "02000000"}, {"01A4", "00800000"}, {"1088", "CA000000"}};
     std::string d = m.count(addr) ? m[addr].substr(0, 8) : "00000000";
     return A.headers ? sp("6CF010" + std::string("63") + addr + d + "11") : sp("63" + addr + d);
@@ -376,6 +377,32 @@ int main(int argc, char** argv) {
   check(phone_has("isn't answering") && phone.size() <= 3, "one clear line about the adapter needing the car's power");
   A.powered = true; run_for(40000);
   check(live.obd_hz > 10, "found once the key is on");
+
+  printf("17. Misfire counters and the IMRC fault timer\n");
+  fresh(); ram["1684"] = "03000000"; ram["1500"] = "05190000"; ram["1514"] = "7C000100"; obd_begin(); run_for(25000);
+  {
+    auto sum = [] { uint32_t t = 0; for (uint32_t v : live.mis_total) t += v; return t; };
+    uint32_t t0 = sum(), c0 = live.mis_checked, k7 = live.mis_total[6], k5 = live.mis_total[4];
+    check(t0 == 0 && live.mis_cyl == 0, "counts left over from the last drive are not counted as new");
+    check(fabsf(live.imrc_timer_s - 0.375f) < 0.001f, "IMRC fault timer decoded 0.4 s");
+    ram["1500"] = "64000000"; ram["1514"] = "00000000"; run_for(11000);          // the PCM starts a new block
+    check(sum() == t0 && live.mis_checked == c0 + 100, "a new block at zero adds no misfires, 100 firings checked");
+    ram["1514"] = "7C000000"; ram["1510"] = "07000000"; run_for(11000);          // Dec 6 log: injector 7 unplugged
+    check(live.mis_total[6] == k7 + 124 && live.mis_total[4] == k5 + 7 && sum() == t0 + 131, "124 land on cylinder 7 and 7 on cylinder 5");
+    check(live.mis_cyl == 7, "steady misfire reported on cylinder 7");
+    run_for(30000);
+    check(live.mis_total[6] == k7 + 124, "a count that stays put is counted once");
+    run_for(130000);
+    check(live.mis_cyl == 0, "the warning clears about two minutes after the last one");
+    int n = count_heard("230015081"); live.wot = true; run_for(30000);
+    check(count_heard("230015081") == n, "not read at full throttle");
+    live.wot = false; ram["1508"] = "FFFFFFFF"; run_for(11000);
+    check(live.mis_total[0] == 0 && live.mis_total[1] == 0, "a value too big for a counter is ignored");
+    bool bal = true, phys = false;
+    for (auto& h : A.heard) { if (h == "ATSHC410F1") phys = true; else if (h == "ATSH616AF1") phys = false; else if (h.rfind("01", 0) == 0 && phys) bal = false; }
+    check(bal, "normal header always put back after the misfire reads");
+    printf("  readings/s %u\n", (unsigned)live.obd_hz);
+  }
 
   printf("\n%s: %d check(s) failed\n", fails ? "SOME FAILED" : "ALL PASSED", fails);
   return fails ? 1 : 0;

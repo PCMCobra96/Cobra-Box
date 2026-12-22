@@ -248,6 +248,7 @@ body.svt .rpmn{display:none} .mphbox{min-width:0}
 .rpmbox{display:flex;align-items:center;gap:12px;text-align:left}
 .adv{margin:0;height:28px;font-size:13px;white-space:nowrap}
 .hero .chips{flex:none;flex-wrap:wrap;justify-content:center;overflow:visible;gap:5px} .hero .chips:not(:has(.show)){display:none} .chip{height:26px;font-size:12px;padding:0 9px}
+.mis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px} .mis div{background:var(--card2);border-radius:10px;padding:8px 4px;text-align:center;font-size:12px;color:var(--quiet)} .mis b{display:block;font-size:22px;line-height:1.2;color:var(--ink)} .mis .warn b{color:var(--amber)} .mis .bad{box-shadow:inset 0 0 0 2px var(--red)} .mis .bad b{color:var(--red)}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px} #knockSub{white-space:normal}
 .tile,body.svt .tile{padding:10px 11px 11px;border-radius:16px;min-width:0} .tile .v{font-size:29px;margin-top:3px;white-space:nowrap} .tile .v small{font-size:12px;font-style:normal} .tile .sub{font-size:12px;margin-top:5px;white-space:nowrap}
 body:not(.on) .tile .v,body:not(.on) .mphbox,body:not(.on) .gear{opacity:.45}
@@ -448,6 +449,9 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
       <div class="irow"><input id="odoIn" type="number" inputmode="decimal" placeholder="Dash odometer"><button onclick="odoSet()">Set</button></div>
       <div class="irow"><input id="oilInt" type="number" inputmode="numeric" placeholder="Every 2,000 mi"><button onclick="oilInt()">Save</button></div>
       <p class="sub note">Set the odometer once to match the dash. The box counts miles from then on and reminds you when an oil change is due.</p></details></div>
+  <div class="card" id="misCard" style="display:none"><div class="lbl">Misfires by cylinder</div>
+    <div class="mis" id="misGrid"></div>
+    <p class="sub" id="misSub" style="margin:8px 0 0"></p></div>
   <div class="card"><div class="lbl">Check engine codes</div>
     <div id="dtcList" class="sub" style="margin:8px 0 10px">Tap Read with the key on.</div>
     <div class="g2"><button onclick="cmd('dtc')">Read codes</button><button id="dtcClr" onclick="dtcClear()">Clear codes</button></div>
@@ -494,7 +498,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
     <button class="wide" onclick="testAlerts()">Test alerts</button>
     <p class="sub note">Shows every warning for 8 seconds and sounds the alarm, so you can check the volume and the box's buzzer.</p>
     <p class="sub note"><b class="bad">Red:</b> low oil pressure, lean at full throttle, coolant over 230°F, fuel pressure dropping.</p>
-    <p class="sub note"><b class="warn">Yellow:</b> running warm, lean at part throttle, fuel trims maxed, hot intake air, low fuel, charging, wideband not reading, IMRC plates not following the PCM, oil change due.</p>
+    <p class="sub note"><b class="warn">Yellow:</b> running warm, lean at part throttle, fuel trims maxed, hot intake air, low fuel, charging, wideband not reading, IMRC plates not following the PCM, a misfiring cylinder, oil change due.</p>
   </div></details>
   <details class="card grp" name="setup"><summary><svg viewBox="0 0 24 24"><path d="M4 21v-6M4 11V3M12 21v-9M12 8V3M20 21v-4M20 13V3M1 15h6M9 8h6M17 17h6"/></svg><span><b>Calibrate gauges</b><small>Fuel sender, oil pressure, wideband</small></span></summary><div class="gb">
     <h3>Fuel sender <span>now <b id="fv">--</b> V</span></h3>
@@ -865,7 +869,7 @@ function onLive(txt){
     if(d.m!=null){ glFeed('mph',d.m); lastMph=d.m; carState.mph=d.m; CL.mph=d.m; } }
   else if(d.f==='C'){ onRun(d); }
   else if(d.f==='D'){
-    onAlerts(d.al||0); onImrc(d);
+    onMis(d); onAlerts(d.al||0); onImrc(d);
     $('c-slot').textContent='Slot '+d.slot; $('c-slot').classList.toggle('show',!!d.slot);   // only once an F3 slot is set
     if(d.pn){ $('pn').textContent='#'+d.pn+' · '+fmt(d.ps,1)+' s';
       $('pr').textContent=fmt(d.r0)+' to '+fmt(d.r1); $('pa').textContent=fmt(lam(d.a0),2)+' to '+fmt(lam(d.a1),2);
@@ -907,9 +911,23 @@ function onImrc(d){
   const parts=[];
   if(d.io||d.im) parts.push(`opened ${d.io} · missed ${d.im} this drive`);
   if(d.ir!=null) parts.push(`last opened at ${fmt(d.ir)} rpm`);
+  // The PCM's own fault timer (box firmware 2.5+): it sets the fault at 5 s. Normal logs stay under 1 s.
+  if(d.it>=1) parts.push(`PCM fault timer ${fmt(d.it,1)} of 5 s`);
   if(d.ifl) parts.push('PCM fault set');
   sub.textContent=parts.join(' · ')||'Opens at about 3,250 rpm';
   $('imrcTile').classList.toggle('alertc',cls==='bad');
+}
+
+/* Misfires per cylinder, counted by the PCM and added up by the box since it powered up (firmware 2.5+). Hidden without it.
+   mc = counts for cylinders 1-8, mn = firings the PCM checked, my = cylinder misfiring now. */
+function onMis(d){
+  const on=typeof d.mc==='string'; $('misCard').style.display=on?'':'none'; if(!on) return;
+  const c=d.mc.split(',').map(Number), sum=c.reduce((a,b)=>a+b,0);
+  $('misGrid').innerHTML=c.map((n,i)=>`<div class="${d.my===i+1?'bad':n?'warn':''}"><b class="num">${n}</b>Cyl ${i+1}</div>`).join('');
+  AMBER[8192]=d.my?'Misfire on cylinder '+d.my:'Misfire';
+  $('misSub').textContent=d.id===0?'The PCM is not answering memory reads.'
+    :!d.mn&&!sum?'Not started yet. The PCM begins checking several minutes after a start, between 500 and 2,500 rpm.'
+    :(sum?`${sum} counted`:'None')+` in ${d.mn.toLocaleString('en-US')} firings checked since key on. The PCM only looks between 500 and 2,500 rpm.`;
 }
 
 /* Alerts. Red = full screen + beeping until Got it. Yellow = banner (tap to hide until it clears). */
@@ -918,7 +936,7 @@ const RED={1:['LEAN AT FULL THROTTLE','Lift off the throttle now.','afr'],
   4:['ENGINE OVERHEATING','Coolant over 230°F. Ease off, pull over, and let it cool.','ect'],
   1024:['FUEL PRESSURE DROPPING','Lift off the throttle. The pump or feed is not keeping up.','fp']};
 const AMBER={8:'Charging voltage off',16:'Running warm: coolant over 220°F',32:'Lean at part throttle',64:'Fuel trims maxed lean: check for a vacuum leak or weak pump',
-  128:'Hot intake air: power is down',256:'Fuel low',512:'Wideband not reading',2048:'IMRC plates not following the PCM',4096:'Oil change due'};
+  128:'Hot intake air: power is down',256:'Fuel low',512:'Wideband not reading',2048:'IMRC plates not following the PCM',4096:'Oil change due',8192:'Misfire'};
 let alAcked=0, alHidden=0, alNow=0, beepT=null, actx=null, lastA={};
 function onAlerts(al){
   alNow=al; alAcked&=al; alHidden&=al;             // an alert that clears can come back
@@ -1096,7 +1114,7 @@ function clSmall(c,x,y,r,lo,hi,val,lblLo,lblHi,icon,redLo,redHi){
   clNeedle(c,x,y,r,A(v),0.88,0.24); clGlass(c,x,y,r);
 }
 // Warning lamps in the bar under the gauges.
-const LAMPS=[[2,'OIL','#ff2a2a'],[4|16,'TEMP','#ff2a2a'],[1|32|64,'LEAN','#ff2a2a'],[1024,'FUEL PSI','#ff2a2a'],[2048,'IMRC','#ffb000'],[256,'LOW FUEL','#ffb000'],[4096,'OIL CHG','#ffb000'],[8,'CHARGE','#ff2a2a'],[512,'WB','#ffb000']];
+const LAMPS=[[2,'OIL','#ff2a2a'],[4|16,'TEMP','#ff2a2a'],[1|32|64,'LEAN','#ff2a2a'],[1024,'FUEL PSI','#ff2a2a'],[2048,'IMRC','#ffb000'],[8192,'MISFIRE','#ffb000'],[256,'LOW FUEL','#ffb000'],[4096,'OIL CHG','#ffb000'],[8,'CHARGE','#ff2a2a'],[512,'WB','#ffb000']];
 let clLast=0;
 function clDraw(now){
   requestAnimationFrame(clDraw);
