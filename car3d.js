@@ -48,7 +48,7 @@ export function carView({canvas, wrap, state: S, paint = '#07080a', url = 'car.g
     dark: std({color: 0x040405, roughness: .8, envMapIntensity: .15, side: DS}),
     mesh: std({color: 0x16181b, roughness: .7, metalness: .3, side: DS}),
     chrome: std({color: 0xf2f4f6, metalness: 1, roughness: .12, side: DS}),
-    chromeD: std({color: 0x3a3d42, metalness: .9, roughness: .3, side: DS}),
+    chromeD: std({color: 0xb9c0c6, metalness: .9, roughness: .3, side: DS}),
     reflector: std({color: 0xffffff, metalness: .55, roughness: .25, side: DS, emissive: 0xfff1d6, emissiveIntensity: 0, envMapIntensity: 1.5}),
     reflC: std({color: 0xffffff, metalness: .35, roughness: .3, side: DS}), bezel: phy({color: 0xc3ccd3, roughness: .22, metalness: .15, clearcoat: 1}),
     lens: phy({color: 0xffffff, transparent: true, opacity: .10, roughness: .03, clearcoat: 1, depthWrite: false}),
@@ -80,7 +80,7 @@ export function carView({canvas, wrap, state: S, paint = '#07080a', url = 'car.g
   { const tex = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     M.reflector.map = tex(768, 320, x => { x.fillStyle = '#aab4bc'; x.fillRect(0, 0, 768, 320);
-      for (let i = 0; i < 12; i++) for (let j = 0; j < 5; j++) { const g = x.createLinearGradient(i * 64, j * 64, i * 64 + 64 * rnd(), j * 64 + 64), a = 135 + 120 * rnd(), b = 150 + 105 * rnd(), k = v => `rgb(${v * .95 | 0},${v * .99 | 0},${v | 0})`; g.addColorStop(0, k(a)); g.addColorStop(1, k(b)); x.fillStyle = g; x.fillRect(i * 64, j * 64, 64, 64); }
+      for (let i = 0; i < 12; i++) for (let j = 0; j < 5; j++) { const g = x.createLinearGradient(i * 64, j * 64, i * 64 + 64 * rnd(), j * 64 + 64), a = 170 + 85 * rnd(), b = 175 + 80 * rnd(), k = v => `rgb(${v * .95 | 0},${v * .99 | 0},${v | 0})`; g.addColorStop(0, k(a)); g.addColorStop(1, k(b)); x.fillStyle = g; x.fillRect(i * 64, j * 64, 64, 64); }
       x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 3; for (let i = 0; i < 13; i++) { x.beginPath(); x.moveTo(i * 64, 0); x.lineTo(i * 64, 320); x.stroke(); } for (let j = 0; j < 6; j++) { x.beginPath(); x.moveTo(0, j * 64); x.lineTo(768, j * 64); x.stroke(); }
       const e = (cx, cy, rx, ry, f, a = 0) => { x.beginPath(); x.ellipse(cx, cy, rx, ry, a, 0, 7); x.fillStyle = f; x.fill(); };
       x.filter = 'blur(5px)'; x.strokeStyle = 'rgba(70,80,88,.75)'; x.lineWidth = 16; x.beginPath(); x.ellipse(430, 330, 230, 150, 0, Math.PI * 1.08, Math.PI * 1.9); x.stroke();
