@@ -107,7 +107,7 @@ MAP sensor (AEM 30-2130-50, 0.5-4.5 V, 5 V supply) instead of a fuel pressure se
   The box also learns outside air by itself when the engine is off. `boost max <psi>`: red warning above it, 0 = none.
 - In boost (over 2 psi) the lean warning tightens from 13.2 to 12.3 AFR, and works without throttle or RPM from the PCM.
 - Low oil warning: vacuum or boost also counts as "engine running", for a PCM that sends no RPM yet.
-- Drive logs get `map_psia` and `boost_psi` at the end of each row. Phone page v45 shows boost under Oil and has the settings.
+- Drive logs get `map_psia` and `boost_psi` at the end of each row. Phone page v49 shows boost under Oil and has the settings.
 - `wb tap on` / `wb tap off`: read the wideband from the wire into the box, for a PCM that has no wideband input.
 - On a rev A board the oil input always has its divider: send `oil div 2` once.
 

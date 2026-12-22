@@ -122,7 +122,7 @@ export function carView({canvas, wrap, state: S, paint = '#07080a', url = 'car.g
       x.fillStyle = '#e9ecef'; x.font = 'italic 900 ' + h * .52 + 'px system-ui,Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('COBRA', w / 2, h * .54, w * .8); }, 11.6, 5.6, [-86.14, 29.2, 0], [0, -Math.PI / 2, 0]);
     label((x, w, h) => { x.fillStyle = '#eef1f4'; x.font = 'italic 900 ' + h * .95 + 'px system-ui,Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('SVT', w / 2, h * .55); }, 3.6, 1.35, [-86.12, 33.0, -11.6], [0, -Math.PI / 2 - .03, 0], 80);
     /* cobra badges, traced from the real emblem (badge.png: light = silver, dark = black enamel, alpha = outline): a few stacked layers give it thickness */
-    new THREE.TextureLoader().load(new URL('badge.png?v=44', import.meta.url).href, t => { t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+    new THREE.TextureLoader().load(new URL('badge.png?v=46', import.meta.url).href, t => { t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
       const top = std({map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .32, metalness: .4, roughness: .22, envMapIntensity: 1.6, alphaTest: .5, side: DS}), base = std({map: t, color: 0x000000, roughness: .5, alphaTest: .5, side: DS}), ar = t.image.width / t.image.height;
       const badge = (parent, h, pos, ry, flip) => { const g = new THREE.Group(), geo = new THREE.PlaneGeometry(h * ar, h); for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(geo, i === 4 ? top : base); m.position.z = i * h * .012; g.add(m); }
         g.scale.x = flip ? -1 : 1; g.position.set(...pos); g.rotation.y = ry; parent.add(g); };
