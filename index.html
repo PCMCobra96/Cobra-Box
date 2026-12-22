@@ -126,7 +126,7 @@ td,th{padding:9px 4px;border-bottom:1px solid var(--line);text-align:left} th{co
 .music{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 64px);display:flex;justify-content:center;gap:18px;padding:4px 0;background:var(--nav);border-top:1px solid var(--line);z-index:5}
 .music button{min-height:44px;width:52px;padding:0;border-radius:999px;background:none;border:0;display:grid;place-items:center;color:var(--ink)}
 .music button.mid{background:var(--card2)}
-nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);background:var(--nav);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(5,1fr);background:var(--nav);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav button{border:0;border-radius:0;background:none;color:var(--quiet);min-height:64px;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 nav button.sel{color:var(--ink)} nav button.sel svg{color:var(--red)}
 section{display:none} section.sel{display:block}
@@ -152,7 +152,7 @@ section{display:none} section.sel{display:block}
 #errSheet.show{display:block}
 #errSheet li{font-size:13px;padding:6px 0;border-bottom:1px solid var(--line);list-style:none}
 #errSheet li b{font-variant-numeric:tabular-nums;opacity:.7;font-weight:600;margin-right:6px}
-#toast{position:fixed;left:14px;right:14px;top:calc(env(safe-area-inset-top) + 8px);background:#232931;border:1px solid var(--line);border-radius:14px;padding:14px;font-weight:600;display:none;z-index:10}
+#toast{pointer-events:none;color:#fff;position:fixed;left:14px;right:14px;top:calc(env(safe-area-inset-top) + 8px);background:#232931;border:1px solid var(--line);border-radius:14px;padding:14px;font-weight:600;display:none;z-index:10}
 input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:12px;min-height:52px;padding:0 12px;width:100%}
 .irow{display:flex;gap:10px;margin-top:10px} .irow>*{flex:1}
 .prog{height:8px;border-radius:4px;background:var(--card2);overflow:hidden;margin-top:12px;display:none}
@@ -174,15 +174,17 @@ input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var
   #mph{font-size:76px} #rpm{font-size:34px} .gear{width:48px;height:48px;font-size:28px}
   .music{bottom:auto;top:calc(env(safe-area-inset-top) + 6px);left:auto;right:70px;transform:none}
 }
-/* 3D car view (Car tab) */
-#c3wrap{position:relative;height:250px;margin:6px -14px 0;touch-action:none}
-#c3{position:absolute;inset:0;width:100%;height:100%;display:block}
-#c3msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
-.c3st{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:14px;color:var(--quiet);margin-top:6px}
-.c3st .on{color:var(--ink);font-weight:600}.c3st .amb{color:var(--amber);font-weight:600}
-.c3paint{display:flex;align-items:center;gap:8px;margin-top:10px}
-.c3paint input{width:44px;height:30px;border:1px solid var(--line);border-radius:8px;background:none;padding:0}
-@media (orientation:landscape) and (max-height:520px){#c3wrap{height:200px}}
+/* 3D car view (Car tab): full width, no card around it */
+.car3d{margin:0 -14px}
+.carhd{padding:4px 18px 0} .carhd .t{font-size:24px;font-weight:800;font-style:italic;letter-spacing:-.01em} .carhd .on{color:var(--ink);font-weight:600}
+#c3wrap{position:relative;height:min(38vh,290px);touch-action:pan-y;margin-top:-6px}
+#c3{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y!important}
+#c3msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;text-align:center;padding:0 40px}
+.carbar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 14px}
+.sw{display:flex;gap:2px} .sw button{min-height:44px;width:36px;padding:0;background:none;border:0;display:grid;place-items:center}
+.sw button::before{content:"";width:26px;height:26px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25),0 0 0 1px rgba(0,0,0,.25)} .sw button.sel::before{outline:2px solid var(--acc);outline-offset:3px}
+.c3st{display:flex;justify-content:space-between;font-size:14px;color:var(--quiet);padding:8px 18px 0}
+@media (orientation:landscape) and (max-height:520px){#c3wrap{height:230px}}
 /* Cluster view: phone sideways on the Drive tab. White-face gauges with chrome rings and orange needles
    in the style of the '94-'04 Cobra cluster, shift lights across the top of the tach, music buttons
    between the gauges. Drawn on one canvas; the buttons are real buttons laid over it. */
@@ -211,6 +213,71 @@ body.svt .lbl{color:var(--acc);font-style:italic;font-weight:800;letter-spacing:
 body.svt .num,body.svt .v{font-style:italic}
 body.svt nav button.sel{color:var(--acc)} nav button.sel svg{color:var(--acc)!important}
 body:not(.relays) .relayui{display:none!important}
+
+/* ---------- v39 look: calmer cards, one-screen Drive, short pages ---------- */
+:root{--bg:#090b0e;--card:#14171c;--card2:#1e232a;--line:#242a32;--c1:#181b20;--c2:#121519;--edge:#2c323b;--r:20px}
+body.light{--bg:#eceff3;--card:#fff;--card2:#eef1f5;--line:#d9dee5;--c1:#fff;--c2:#fafbfc;--edge:#e6eaef}
+body{padding:calc(env(safe-area-inset-top) + 6px) 14px calc(env(safe-area-inset-bottom) + 128px)}
+.stack>*+*{margin-top:10px}
+body.svt .card{border:1px solid var(--line);border-top:1px solid var(--edge);box-shadow:none}
+.lbl,body.svt .lbl{letter-spacing:.07em;font-size:12px}
+button{border-radius:14px;border-color:transparent}
+body.light button{border-color:var(--line)}
+.toggle.lit,.primary,.go{background:var(--acc);border-color:var(--acc);color:#04121f}
+body.light .toggle.lit,body.light .primary,body.light .go{color:#fff}
+.bigbtn{width:100%;min-height:64px;font-size:19px;border-radius:var(--r)}
+.wide{width:100%} .note{margin:10px 0 0!important} .sub b{color:var(--ink)}
+h2.sec{margin:22px 4px 0;font-size:13px;font-weight:700;color:var(--quiet)} h1.pt{margin:4px 4px 2px;font-size:28px;font-weight:800;font-style:italic;letter-spacing:-.01em}
+nav button,.music button,.conn,#clExit{border-color:transparent}
+body.light nav button,body.light .music button{border-color:transparent}
+/* status pill: says Connect in the accent colour until the box is on */
+.top{flex-wrap:nowrap;margin-bottom:8px;min-height:46px} body:not(.on) .conn{background:var(--acc);color:#04121f} body:not(.on) .conn i{background:#04121f} body.light:not(.on) .conn{color:#fff} body.light:not(.on) .conn i{background:#fff}
+.icon svg{width:23px;height:23px} .icon.sel{background:var(--acc);color:#04121f} body.light .icon.sel{color:#fff}
+#errBtn{min-height:44px;border-radius:22px;padding:0 12px}
+/* Drive */
+.hero,body.svt #tab-drive .hero{padding:10px 14px}
+#svtCv{height:auto;aspect-ratio:1;width:min(60vw,240px)}
+body.svt .hero{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px}
+.hero .row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px 12px}
+body.svt #tab-drive .hero .row{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+body.svt .rpmn{display:none} .mphbox{min-width:0}
+#mph{font-size:88px;line-height:.88} body.svt #mph{font-size:min(19vw,78px)}
+.gear{width:56px;height:52px;margin:0;font-style:normal} body.svt .gear{color:#ff9d1c;background:#0b0b0b;font-style:italic} body.light.svt .gear{border:1px solid #6a6e75}
+.rpmbox{display:flex;align-items:center;gap:12px;text-align:left}
+.adv{margin:0;height:28px;font-size:13px;white-space:nowrap}
+.hero .chips{flex:none;flex-wrap:wrap;justify-content:center;overflow:visible;gap:5px} .hero .chips:not(:has(.show)){display:none} .chip{height:26px;font-size:12px;padding:0 9px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px} #knockSub{white-space:normal}
+.tile,body.svt .tile{padding:10px 11px 11px;border-radius:16px;min-width:0} .tile .v{font-size:29px;margin-top:3px;white-space:nowrap} .tile .v small{font-size:12px;font-style:normal} .tile .sub{font-size:12px;margin-top:5px;white-space:nowrap}
+body:not(.on) .tile .v,body:not(.on) .mphbox,body:not(.on) .gear{opacity:.45}
+.meter{position:relative;height:5px;border-radius:3px;background:var(--card2);overflow:hidden;margin-top:7px} .meter i{display:block;height:100%;width:0;border-radius:3px;background:var(--acc);transition:width .25s}
+.meter i.good{background:var(--green)} .meter i.warn{background:var(--amber)} .meter i.bad{background:var(--red)} .meter i.cold{background:var(--blue)}
+.meter.lg{height:9px;border-radius:5px;margin-top:10px}
+.meter.mid{overflow:visible;background:linear-gradient(90deg,var(--blue),var(--green) 45%,var(--green) 55%,var(--red));opacity:.95} .meter.mid i{position:absolute;top:-3px;width:5px;height:11px;margin-left:-2px;background:var(--ink);box-shadow:0 0 0 2px var(--card);opacity:0;transition:left .15s}
+.shiftline{min-height:48px;padding:8px 14px;font-size:15px} .shiftline b{font-size:19px}
+.actions{grid-template-columns:1.15fr 1fr .85fr;gap:8px} .actions button{min-height:60px;font-size:16px;gap:8px;padding:0 8px;white-space:nowrap} .actions svg{width:20px;height:20px}
+/* segmented control */
+.seg{display:flex;gap:3px;padding:3px;border-radius:15px;background:var(--card2)} .seg button,.seg .toggle{flex:1;min-height:44px;padding:0 10px;font-size:15px;background:none;border:0;border-radius:12px;color:var(--quiet);white-space:nowrap}
+.seg button.sel,.seg .toggle.lit{background:var(--acc);color:#04121f} body.light .seg button.sel,body.light .seg .toggle.lit{color:#fff}
+.seg.sm button{padding:0 11px;font-size:14px} .seg.sm{flex:none} .seg.sm button:active{background:var(--line)}
+.pg{display:none} .pg.sel{display:block}
+/* Fuel, Car */
+.bigrow{display:flex;justify-content:space-between;align-items:baseline;margin-top:4px} .bigrow .big{font-size:46px;line-height:1.05} .bigrow .r .big{font-size:30px} .bigrow small{color:var(--quiet);font-size:14px;margin-left:6px} .big2n{font-size:30px}
+.tank{position:relative;display:flex;justify-content:space-between;align-items:center;height:30px;margin:10px 0 14px;padding:0 10px;border-radius:9px;background:var(--card2);overflow:hidden;font-size:12px;font-weight:700} .tank i{position:absolute;left:0;top:0;bottom:0;background:var(--acc);opacity:.75;width:0;transition:width .3s} .tank i.warn{background:var(--amber)} .tank i.bad{background:var(--red)} .tank span{position:relative}
+.stats .num{font-size:24px}
+details.mini{margin-top:12px} details.mini summary{color:var(--acc);font-weight:600;font-size:15px;min-height:36px;display:flex;align-items:center;cursor:pointer;list-style:none} summary::-webkit-details-marker{display:none}
+/* Setup groups */
+.grp,body.svt .grp{padding:0;overflow:hidden} .grp summary{display:flex;align-items:center;gap:14px;min-height:72px;padding:10px 16px;cursor:pointer;list-style:none} .grp summary>svg{color:var(--acc);flex:none} .grp summary span{flex:1} .grp summary b{display:block;font-size:17px} .grp small{display:block;color:var(--quiet);font-size:14px;font-weight:400;margin-top:1px}
+.grp summary::after{content:"";width:9px;height:9px;border-right:2.2px solid var(--quiet);border-bottom:2.2px solid var(--quiet);transform:rotate(45deg);margin:-4px 4px 0 0;transition:transform .2s;flex:none} .grp[open] summary::after{transform:rotate(-135deg);margin-top:4px}
+.gb{padding:2px 16px 16px} .gb .sub{margin:4px 0 0} .gb h3{margin:22px 0 4px;font-size:16px;display:flex;justify-content:space-between} .gb h3:first-child{margin-top:2px} .gb h3 span{color:var(--quiet);font-weight:400;font-size:14px} .gb .irow button{min-height:50px;padding:0 8px;font-size:15px} .five{gap:6px}
+.row2{display:flex;align-items:center;gap:14px;margin-top:16px} .row2>div{flex:1} .row2 button{min-width:84px;min-height:44px;font-size:15px}
+#connLogTxt{max-height:220px;overflow:auto;font-size:12px;white-space:pre-wrap;margin:8px 0 0;user-select:text;-webkit-user-select:text} .ver{text-align:center;padding:6px 0}
+nav button{min-height:60px} nav svg{width:23px;height:23px} .music{bottom:calc(env(safe-area-inset-bottom) + 60px);padding:3px 0}
+@media (max-height:720px) and (orientation:portrait){ #svtCv{width:min(50vw,196px)} .tile .sub{margin-top:3px} .actions button{min-height:54px} }
+@media (orientation:landscape) and (max-height:520px){
+  body{padding-bottom:calc(env(safe-area-inset-bottom) + 72px)} .conn{flex:0 1 auto} .music{border:0;background:none;bottom:auto;top:calc(env(safe-area-inset-top) + 4px);right:66px;left:auto} nav button{min-height:52px}
+  #tab-drive.sel{display:grid;grid-template-columns:1fr 1.15fr;grid-template-areas:"hero tiles" "act act" "shift shift";gap:10px;align-items:stretch} #tab-drive>.tiles:first-of-type{grid-area:tiles}
+  #tab-drive h2.sec,#tab-drive>.tiles~.tiles,#tab-drive .imrc{grid-column:1/-1;grid-area:auto/1/auto/-1} .gmini{grid-area:auto/1/auto/-1;grid-template-columns:auto 1fr} #svtCv{width:190px} body.svt #mph{font-size:64px}
+}
 /* Tap feedback: pressed look right away, pulsing while the box answers, green or red flash after. */
 button:active{transform:scale(.96);filter:brightness(.88)}
 button.busy{animation:bpulse .8s ease-in-out infinite}
@@ -223,70 +290,61 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 <div class="top">
   <button class="conn" id="connect"><i></i><span id="connTxt">Connect</span></button>
   <button id="errBtn" aria-label="Errors">⚠ <span id="errN">0</span></button>
-  <div class="chips">
-    <span class="chip" id="c-slot">Slot 0</span>
-    <span class="chip" id="c-fan">Fan</span>
-    <span class="chip" id="c-ac">A/C</span>
-    <span class="chip" id="c-park">Lights</span>
-    <span class="chip" id="c-log">● REC</span>
-  </div>
+  <span class="chip" id="c-log">● REC</span>
   <button class="icon" id="setupBtn" aria-label="Setup"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </div>
 <div id="alert"></div>
 
-<!-- DRIVE: the screen you see while driving -->
+<!-- DRIVE: the screen you see while driving. Everything you need at speed fits without scrolling. -->
 <section id="tab-drive" class="sel stack">
   <div class="card hero">
     <div class="bar" id="bar"></div>
     <canvas id="svtCv"></canvas>
     <div class="row">
-      <div><div class="lbl">MPH</div><div class="num" id="mph">--</div></div>
-      <div class="rpmbox"><div class="adv" id="adv"></div><br><div class="gear" id="gear">N</div><div class="num" id="rpm">--</div><div class="lbl">RPM</div></div>
+      <div class="mphbox"><div class="num" id="mph">--</div><div class="lbl">MPH</div></div>
+      <div class="rpmbox"><div class="gear" id="gear">N</div><div class="rpmn"><div class="num" id="rpm">--</div><div class="lbl">RPM</div></div></div>
+      <div class="adv" id="adv"></div>
+      <div class="chips"><span class="chip" id="c-slot">Slot 0</span><span class="chip" id="c-fan">Fan</span><span class="chip" id="c-ac">A/C</span><span class="chip" id="c-park">Lights</span></div>
     </div>
   </div>
-    <div class="g2 tiles">
-      <div class="card tile" onclick="show('fuel')"><div class="lbl">MPG</div><div class="v num" id="mpg">--</div><div class="sub">trip <b id="trip">--</b> · <b id="tcost">$--</b></div></div>
-      <div class="card tile" onclick="show('fuel')"><div class="lbl">Fuel</div><div class="v num"><span id="gal">--</span><small>gal</small></div><div class="sub"><b id="range">--</b> mi left</div><div class="sub">sender <b id="fvT">--</b> V</div></div>
-      <div class="card tile"><div class="lbl">Oil</div><div class="v num"><span id="oil">--</span><small>psi</small></div><div class="sub">sender <b id="oilSV">--</b> V</div><div class="sub" id="fpSub">fuel <b id="fp">--</b> psi</div></div>
-      <div class="card tile"><div class="lbl">Lambda</div><div class="v num" id="afr">--</div><div class="sub" id="afrSrc"></div></div>
-      <div class="card tile"><div class="lbl">Battery</div><div class="v num"><span id="vbD">--</span><small>V</small></div><div class="sub" id="vbSub">--</div></div>
-      <div class="card tile" id="knockTile" style="display:none"><div class="lbl">Knock</div><div class="v num" id="knockV">0</div><div class="sub" id="knockSub">counts this drive</div></div>
-      <div class="card tile imrc" id="imrcTile"><div class="lbl">IMRC plates</div>
-        <div class="irw"><span class="v" id="imrcState">--</span><span class="num" id="imrcV"></span></div>
-        <div class="sub" id="imrcSub">Read from the PCM over OBD</div></div>
+  <div class="tiles">
+    <div class="card tile"><div class="lbl">Oil</div><div class="v num"><span id="oil">--</span><small>psi</small></div><div class="meter"><i id="mOil"></i></div><div class="sub" id="fpSub" style="display:none">fuel <b id="fp">--</b> psi</div></div>
+    <div class="card tile"><div class="lbl">Coolant</div><div class="v num"><span id="ect">--</span><small>°F</small></div><div class="meter"><i id="mEct"></i></div></div>
+    <div class="card tile"><div class="lbl">Lambda</div><div class="v num" id="afr">--</div><div class="meter mid"><i id="mAfr"></i></div><div class="sub" id="afrSrc" hidden></div></div>
+    <div class="card tile" onclick="show('fuel')"><div class="lbl">Fuel</div><div class="v num"><span id="gal">--</span><small>gal</small></div><div class="meter"><i id="mGal"></i></div><div class="sub"><b id="range">--</b> mi left</div></div>
+    <div class="card tile" onclick="show('fuel')"><div class="lbl">MPG</div><div class="v num" id="mpg">--</div><div class="meter"><i id="mMpg"></i></div><div class="sub">trip <b id="trip">--</b></div></div>
+    <div class="card tile"><div class="lbl">Battery</div><div class="v num"><span id="vbD">--</span><small>V</small></div><div class="meter"><i id="mVb"></i></div><div class="sub" id="vbSub">--</div></div>
+  </div>
+  <div class="actions">
+    <button class="rec" id="recBtn"><i></i><span id="recTxt">Start log</span></button>
+    <button class="go" onclick="openRun()">0-60 run</button>
+    <button class="mark" onclick="cmd('mark')" aria-label="Mark this moment in the log"><svg viewBox="0 0 24 24"><path d="M5 21V4h11l-2 4 2 4H5"/></svg>Mark</button>
+  </div>
+  <div class="card shiftline" id="shiftline"><span class="sub">Shifts and rev-match scores show here</span></div>
+  <h2 class="sec">More engine data</h2>
+  <div class="card imrc" id="imrcTile"><div class="lbl">IMRC plates</div>
+    <div class="irw"><span class="v" id="imrcState">--</span><span class="num" id="imrcV"></span></div>
+    <div class="sub" id="imrcSub">Read from the PCM over OBD</div></div>
+  <div class="tiles">
+    <div class="card tile"><div class="lbl">Spark</div><div class="v num"><span id="spk">--</span><small>°</small></div></div>
+    <div class="card tile"><div class="lbl">Intake air</div><div class="v num"><span id="iat">--</span><small>°F</small></div></div>
+    <div class="card tile" id="knockTile" style="display:none"><div class="lbl">Knock</div><div class="v num" id="knockV">0</div><div class="sub" id="knockSub">counts this drive</div></div>
+  </div>
+  <div class="card gmini" id="gmini" onclick="openG()">
+    <canvas id="gcvMini" width="240" height="240"></canvas>
+    <div class="gnums">
+      <div><span class="sub">Accel</span><b class="num" id="gA3">--</b></div>
+      <div><span class="sub">Brake</span><b class="num" id="gB3">--</b></div>
+      <div><span class="sub">Corner</span><b class="num" id="gL3">--</b></div>
     </div>
-    <div class="card gmini" id="gmini" onclick="openG()">
-      <canvas id="gcvMini" width="240" height="240"></canvas>
-      <div class="gnums">
-        <div><span class="sub">Accel</span><b class="num" id="gA3">--</b></div>
-        <div><span class="sub">Brake</span><b class="num" id="gB3">--</b></div>
-        <div><span class="sub">Corner</span><b class="num" id="gL3">--</b></div>
-      </div>
-    </div>
-    <div class="card shiftline" id="shiftline"><span class="sub">Shifts and rev-match scores show here</span></div>
-    <div class="actions">
-      <button class="rec" id="recBtn"><i></i><span id="recTxt">Start log</span></button>
-      <button class="go" onclick="openRun()">0-60 run</button>
-      <button class="mark" onclick="cmd('mark')" style="grid-column:1/-1">Mark this moment in the log</button>
-    </div>
+  </div>
 </section>
 
-<!-- PERFORMANCE -->
+<!-- PERFORMANCE: four short pages instead of one long scroll -->
 <section id="tab-perf" class="stack">
-  <button class="go" style="width:100%;min-height:72px;font-size:20px;border-radius:var(--r)" onclick="openRun()">Start a 0-60 run</button>
-  <div class="card">
-    <div class="lbl">G meter <span class="sub" id="gsrc" style="text-transform:none;letter-spacing:0;font-weight:400"></span></div>
-    <div class="gwrap">
-      <canvas id="gcv" width="360" height="360"></canvas>
-      <div class="gnums">
-        <div><span class="sub">Accel</span><b class="num" id="gA">--</b><small>max <span id="gAm">--</span></small></div>
-        <div><span class="sub">Brake</span><b class="num" id="gB">--</b><small>max <span id="gBm">--</span></small></div>
-        <div><span class="sub">Corner</span><b class="num" id="gL">--</b><small>max <span id="gLm">--</span></small></div>
-      </div>
-    </div>
-    <div class="gbtns"><button onclick="openG()">Full screen</button><button onclick="gZero()">Zero</button><button onclick="gReset()">Reset max</button></div>
-    <p class="sub" style="margin:10px 0 0" id="gnote">Park on level ground and tap Zero once. Forward and sideways learn themselves over the first few launches and stops.</p>
-  </div>
+  <div class="seg" id="pseg" role="tablist"><button class="sel" data-p="runs">Runs</button><button data-p="shifts">Shifts</button><button data-p="pulls">Pulls</button><button data-p="g">G meter</button></div>
+  <div class="pg sel stack" id="p-runs">
+  <button class="go bigbtn" onclick="openRun()">Start a 0-60 run</button>
   <div class="card">
     <div class="lbl">Last run</div>
     <div class="g3" style="margin-top:8px">
@@ -302,6 +360,11 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
     <div class="kv"><span>Launch RPM</span><span id="lr">--</span><span>Clutch slip</span><span id="ls">--</span><span>Wheelspin</span><span id="lw">--</span><span>Lowest RPM after hook-up</span><span id="lm">--</span><span>Peak pull</span><span id="lpg">--</span></div>
     <div class="tip" id="ltip">Do a run from a stop to get a launch score.</div>
   </div>
+  <div class="card"><div class="lbl">Runs this drive</div>
+    <table><thead><tr><th>0-60</th><th>60 ft</th><th>Launch</th><th>1/4</th></tr></thead><tbody id="runs"></tbody></table></div>
+  <p class="sub" id="timedBy">Speed comes from the PCM, so times are about ±0.2 s. Use them to compare your own runs. Every run, shift and pull is also saved on the box.</p>
+  </div>
+  <div class="pg stack" id="p-shifts">
   <div class="card">
     <div class="lbl">Downshift rev match</div>
     <div style="display:flex;align-items:baseline;gap:10px;margin-top:6px"><span class="num score" id="ds">--</span><span class="sub" id="dsl"></span></div>
@@ -309,51 +372,80 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
     <div class="kv"><span>Last downshift</span><span id="dd">--</span><span>Your RPM vs needed</span><span id="dr">--</span><span>Average this drive</span><span id="da">--</span></div>
     <div class="tip" id="dtip">Blip the throttle with the clutch in so the RPM lands where the lower gear needs it. 100 means right on.</div>
   </div>
-  <div class="card">
-    <div class="lbl">Last full-throttle pull <span id="pn"></span></div>
-    <div class="kv"><span>RPM</span><span id="pr">--</span><span>Air/fuel</span><span id="pa">--</span><span>Spark</span><span id="psp">--</span><span>Peak intake air</span><span id="pi">--</span><span>Lowest oil</span><span id="po">--</span><span>Fuel pressure</span><span id="pf">--</span></div>
   </div>
+  <div class="pg stack" id="p-pulls">
   <div class="card">
     <div class="lbl">Shift report: last pull</div>
     <div style="font-size:22px;font-weight:700;margin-top:6px" id="ssHead">Do a full-throttle pull through the gears</div>
     <table style="margin-top:6px"><thead><tr><th>Shift</th><th>You</th><th>Best</th><th></th></tr></thead><tbody id="ssRows"></tbody></table>
     <p class="sub" style="margin:10px 0 0" id="ssNote">Best shift RPM starts at 6,500 (limiter is 7,000). Once the G sensor is in, the box learns where the next gear pulls harder and moves it.</p>
   </div>
-  <div class="card"><div class="lbl">Runs this drive</div>
-    <table><thead><tr><th>0-60</th><th>60 ft</th><th>Launch</th><th>1/4</th></tr></thead><tbody id="runs"></tbody></table></div>
-  <p class="sub" id="timedBy">Speed comes from the PCM, so times are about ±0.2 s. Use them to compare your own runs. Every run, shift and pull is also saved on the box.</p>
+  <div class="card">
+    <div class="lbl">Last full-throttle pull <span id="pn"></span></div>
+    <div class="kv"><span>RPM</span><span id="pr">--</span><span>Air/fuel</span><span id="pa">--</span><span>Spark</span><span id="psp">--</span><span>Peak intake air</span><span id="pi">--</span><span>Lowest oil</span><span id="po">--</span><span>Fuel pressure</span><span id="pf">--</span></div>
+  </div>
+  </div>
+  <div class="pg stack" id="p-g">
+  <div class="card">
+    <div class="lbl">G meter <span class="sub" id="gsrc" style="text-transform:none;letter-spacing:0;font-weight:400"></span></div>
+    <div class="gwrap">
+      <canvas id="gcv" width="360" height="360"></canvas>
+      <div class="gnums">
+        <div><span class="sub">Accel</span><b class="num" id="gA">--</b><small>max <span id="gAm">--</span></small></div>
+        <div><span class="sub">Brake</span><b class="num" id="gB">--</b><small>max <span id="gBm">--</span></small></div>
+        <div><span class="sub">Corner</span><b class="num" id="gL">--</b><small>max <span id="gLm">--</span></small></div>
+      </div>
+    </div>
+    <div class="gbtns"><button onclick="openG()">Full screen</button><button onclick="gZero()">Zero</button><button onclick="gReset()">Reset max</button></div>
+    <p class="sub" style="margin:10px 0 0" id="gnote">Park on level ground and tap Zero once. Forward and sideways learn themselves over the first few launches and stops.</p>
+  </div>
+  </div>
 </section>
 
-<!-- FUEL: tap the MPG or Fuel tile -->
+<!-- FUEL -->
 <section id="tab-fuel" class="stack">
+  <div class="card">
+    <div class="lbl">This tank</div>
+    <div class="bigrow"><div><span class="num big" id="fGal">--</span><small>gal left</small></div><div class="r"><span class="num big" id="fRange">--</span><small>range</small></div></div>
+    <div class="tank"><i id="mTank"></i><span>E</span><span>½</span><span>F</span></div>
+    <div class="g3 stats">
+      <div><div class="sub">Tank MPG</div><div class="num" id="fTank">--</div></div>
+      <div><div class="sub">Miles</div><div class="num" id="fMiles">--</div></div>
+      <div><div class="sub">Per mile</div><div class="num" id="fCpm">--</div></div>
+    </div>
+    <div class="kv"><span>This drive</span><span id="fTrip">--</span><span>Average MPG (from the pump)</span><span id="fAvg">--</span></div>
+    <div class="irow"><button onclick="cmd('trip reset')">Reset trip</button></div>
+  </div>
   <div class="card">
     <div class="lbl">I just filled up</div>
     <div class="irow"><input id="fillgal" type="number" inputmode="decimal" placeholder="Gallons"><input id="fillprice" type="number" inputmode="decimal" placeholder="$ per gallon"></div>
     <div class="irow"><button class="primary" onclick="saveFill()">Save fill-up</button></div>
-    <p class="sub" style="margin:8px 0 0">Fill it all the way, then type what the pump says. Each tank makes the MPG, fuel level and range more accurate.</p>
-  </div>
-  <div class="card">
-    <div class="lbl">This tank</div>
-    <div class="g3" style="margin-top:8px">
-      <div><div class="sub">MPG</div><div class="num" style="font-size:30px" id="fTank">--</div></div>
-      <div><div class="sub">Miles</div><div class="num" style="font-size:30px" id="fMiles">--</div></div>
-      <div><div class="sub">Range</div><div class="num" style="font-size:30px" id="fRange">--</div></div>
-    </div>
-    <div class="kv"><span>Fuel left</span><span id="fGal">--</span><span>Average MPG (from the pump)</span><span id="fAvg">--</span><span>This drive</span><span id="fTrip">--</span><span>Cost per mile</span><span id="fCpm">--</span></div>
+    <p class="sub note">Fill it all the way, then type what the pump says. Each tank makes the MPG, fuel level and range more accurate.</p>
   </div>
   <div class="card"><div class="lbl">Fill-up history</div>
     <table><thead><tr><th>Date</th><th>Gal</th><th>Miles</th><th>MPG</th><th>$</th></tr></thead><tbody id="fills"><tr><td colspan=5 class="sub">Connect to see fill-ups</td></tr></tbody></table>
-    <p class="sub" style="margin:8px 0 0" id="fFactor"></p>
+    <p class="sub note" id="fFactor"></p>
   </div>
 </section>
 
 <!-- CAR CONTROLS -->
 <section id="tab-car" class="stack">
-  <div class="card car3d"><div class="lbl">Your car <span class="sub" id="c3src" style="text-transform:none;letter-spacing:0"></span></div>
-    <div id="c3wrap"><canvas id="c3"></canvas><div id="c3msg" class="sub">Loading the 3D view…</div></div>
-    <div class="c3st"><span id="c3eng">Engine off</span><span id="c3lt">Lights off</span><span id="c3wl" class="relayui">Driver window up</span><span id="c3wr" class="relayui">Passenger window up</span></div>
-    <label class="c3paint sub">Paint <input type="color" id="c3color" value="#0b0c0f"></label>
+  <div class="car3d">
+    <div class="carhd"><div class="t">1996 Mustang Cobra</div><div class="sub"><span id="c3eng">Engine off</span> · <span id="c3lt">Lights off</span></div></div>
+    <div id="c3wrap"><canvas id="c3"></canvas><div id="c3msg" class="sub" data-c3msg>Loading your car…</div></div>
+    <div class="carbar"><div class="seg sm" id="c3views"><button data-v="front34">Front</button><button data-v="side">Side</button><button data-v="rear34">Rear</button></div>
+      <div class="sw" id="c3sw"><button style="--c:#0b0c0f" data-c="#07080a" aria-label="Black"></button><button style="--c:#8e0f18" data-c="#7d0810" aria-label="Laser Red"></button><button style="--c:#eceae4" data-c="#e9e7e0" aria-label="Crystal White"></button><button style="--c:linear-gradient(135deg,#7a3fa0,#1f7a5c 55%,#b08a2e)" data-c="mystic" aria-label="Mystic"></button></div></div>
+    <div class="c3st relayui"><span id="c3wl" class="relayui">Driver window up</span><span id="c3wr" class="relayui">Passenger window up</span></div>
   </div>
+  <div class="card"><div class="lbl">Oil change</div>
+    <div class="bigrow"><div><span class="num big2n" id="oilV">--</span></div></div>
+    <div class="meter lg"><i id="mOilLife"></i></div>
+    <div class="kv"><span>Odometer</span><span id="odoV">--</span></div>
+    <div class="irow"><button onclick="oilDone()">I just changed the oil</button></div>
+    <details class="mini"><summary>Set odometer or change interval</summary>
+      <div class="irow"><input id="odoIn" type="number" inputmode="decimal" placeholder="Dash odometer"><button onclick="odoSet()">Set</button></div>
+      <div class="irow"><input id="oilInt" type="number" inputmode="numeric" placeholder="Every 2,000 mi"><button onclick="oilInt()">Save</button></div>
+      <p class="sub note">Set the odometer once to match the dash. The box counts miles from then on and reminds you when an oil change is due.</p></details></div>
   <div class="card"><div class="lbl">Check engine codes</div>
     <div id="dtcList" class="sub" style="margin:8px 0 10px">Tap Read with the key on.</div>
     <div class="g2"><button onclick="cmd('dtc')">Read codes</button><button id="dtcClr" onclick="dtcClear()">Clear codes</button></div>
@@ -383,67 +475,62 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 
 <!-- SETUP (gear icon) -->
 <section id="tab-setup" class="stack">
-  <div class="card"><div class="lbl">Fuel and fill-ups</div>
-    <div class="irow"><button onclick="show('fuel')">Open fuel screen</button></div></div>
-  <div class="card"><div class="lbl">Odometer and oil changes</div>
-    <div class="kv"><span>Odometer</span><span id="odoV">--</span><span>Next oil change</span><span id="oilV">--</span></div>
-    <div class="irow"><input id="odoIn" type="number" inputmode="decimal" placeholder="Dash odometer reading"><button onclick="odoSet()">Set</button></div>
-    <div class="irow"><input id="oilInt" type="number" inputmode="numeric" placeholder="Every 2000 mi"><button onclick="oilInt()">Save</button></div>
-    <div class="irow"><button class="primary" onclick="oilDone()">I just changed the oil</button></div>
-    <p class="sub" style="margin:8px 0 0">Set the odometer once to match the dash. The box counts miles from then on and reminds you when an oil change is due.</p></div>
-  <div class="card"><div class="lbl">Body relay board</div>
-    <div class="irow"><button class="toggle" id="relBtn" onclick="relToggle()">Not installed</button></div>
-    <p class="sub" style="margin:8px 0 0">Shows the lock, trunk, parking light and window buttons on the Car tab. Leave it off unless the relay board is wired in.</p></div>
-  <div class="card"><div class="lbl">Appearance</div>
-    <div class="g3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px"><button class="toggle" data-theme="auto" onclick="setTheme('auto')">Auto</button><button class="toggle" data-theme="dark" onclick="setTheme('dark')">Dark</button><button class="toggle" data-theme="light" onclick="setTheme('light')">Light</button></div>
-    <p class="sub" style="margin:8px 0 0">Auto follows the phone's own light/dark setting. Dark is easiest on the eyes at night.</p></div>
-  <div class="card"><div class="lbl">Drive screen style</div>
-    <div class="irow"><button class="toggle" id="svtBtn" onclick="svtToggle()">SVT</button></div>
-    <p class="sub" style="margin:8px 0 0">SVT: '96 Cobra-style white tach with a red needle and red italic labels. Tap for the plain modern look.</p></div>
-  <div class="card"><div class="lbl">Cluster view when sideways</div>
-    <div class="irow"><button class="toggle" id="clBtn" onclick="clToggle()">On</button></div>
-    <p class="sub" style="margin:8px 0 0">Turn the phone sideways on the Drive tab for Cobra-style gauges. Tap Tabs in the corner to get the normal screen back until you turn the phone again.</p></div>
-  <div class="card"><div class="lbl">Shift light</div>
-    <div class="irow"><button class="toggle" id="slBtn" onclick="slToggle()">On</button></div>
-    <p class="sub" style="margin:8px 0 0">Starts 2,000 RPM before the best shift point for the gear you're in, fills in from both edges, and flashes when it's time to shift.</p></div>
-  <div class="card"><div class="lbl">Alerts</div>
-    <div class="irow"><button onclick="testAlerts()">Test alerts</button></div>
-    <p class="sub" style="margin:8px 0 0">Shows every warning for 8 seconds and sounds the alarm, so you can check the volume and the box's buzzer. Red warnings: low oil pressure, lean at full throttle, coolant over 230°F, fuel pressure dropping. Yellow: running warm, lean at part throttle, fuel trims maxed, hot intake air, low fuel, charging, wideband not reading, IMRC plates not following the PCM, oil change due.</p></div>
-  <div class="card"><div class="lbl">QuarterHorse logging</div>
-    <div class="irow"><button onclick="cmd('qh start')">Start</button><button onclick="cmd('qh stop')">Stop</button><button onclick="cmd('qh status')">Status</button><button onclick="cmd('status')">Box status</button></div>
-    <p class="sub" style="margin:8px 0 0">With the QuarterHorse plugged into the box, a fast log (50 samples a second, same file as the laptop logger) starts by itself when the engine runs and closes 20 s after it stops. Find it in Logs as fastlog_… and Send it like any log. Stop turns auto logging off until Start.</p></div>
-  <div class="card"><div class="lbl">F3 tune slot in use</div>
-    <div class="irow"><input id="slot" type="number" inputmode="numeric" placeholder="0 to 7"><button onclick="saveNum('slot','slot',0,7,true)">Save</button></div></div>
-  <div class="card"><div class="lbl">Fuel sender</div>
-    <p class="sub" style="margin:6px 0 0">Tap what your dash fuel gauge shows right now:</p>
-    <div class="irow" style="margin-top:8px"><button onclick="cmd('fuel now 0')">E</button><button onclick="cmd('fuel now 0.25')">¼</button><button onclick="cmd('fuel now 0.5')">½</button><button onclick="cmd('fuel now 0.75')">¾</button><button onclick="cmd('fuel now 1')">F</button></div>
-    <p class="sub" style="margin:8px 0 0">Do it once now and once more after the tank drops a quarter or more. Then the box reads the tank itself. Sender now <b id="fv">--</b> V</p>
-    <p class="sub" style="margin:8px 0 0">Or set it from the drive logs on the card: the first log counts as a full tank, and you say what the gauge shows now.</p>
-    <div class="irow" style="margin-top:8px"><input id="fuelNowIn" type="number" inputmode="decimal" value="0.75" placeholder="Gauge now, 0 to 1"><button class="toggle" onclick="fuelFromLogs()">Set gauge from logs</button></div></div>
-  <div class="card"><div class="lbl">Wideband transfer</div>
-    <div class="irow"><input id="wbs" placeholder="slope 0.1621"><input id="wbo" placeholder="offset 0.499"></div>
-    <div class="irow"><button onclick="saveWb()">Save</button></div></div>
-  <div class="card"><div class="lbl">PCM link and oil input</div>
-    <p class="sub" style="margin:4px 0 8px">If the pill says PCM 0/s with the key on, turn on safe mode: the box restarts and talks to the PCM the slow, plain way. Its OBD messages show in the ⚠ list.</p>
-    <div class="irow"><button class="toggle" id="osOn" onclick="cmd('obd safe on')">Safe mode on</button><button class="toggle" id="osOff" onclick="cmd('obd safe off')">Safe mode off</button></div>
-    <p class="sub" style="margin:8px 0 8px">Box self-test. Results show in the ⚠ list, newest on top. Car test: OBDLink in the car, key on (engine off is fine). Bench test: the box's own parts. Board test: only for the old OBD board.</p>
-    <div class="irow"><button class="toggle" onclick="cmd('test board')">Board test</button><button class="toggle" onclick="cmd('test car')">Car test</button><button class="toggle" onclick="cmd('test bench')">Bench test</button></div>
-    <p class="sub" style="margin:8px 0 8px">Oil sender input: pick how it's wired on Board 2.</p>
+  <h1 class="pt">Setup</h1>
+  <details class="card grp" name="setup"><summary><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span><b>Display</b><small>Dark or light, gauges, shift light</small></span></summary><div class="gb">
+    <div class="seg"><button class="toggle" data-theme="auto" onclick="setTheme('auto')">Auto</button><button class="toggle" data-theme="dark" onclick="setTheme('dark')">Dark</button><button class="toggle" data-theme="light" onclick="setTheme('light')">Light</button></div>
+    <div class="row2"><div><b>Drive screen</b><small>White SVT tach, or plain numbers</small></div><button class="toggle" id="svtBtn" onclick="svtToggle()">SVT</button></div>
+    <div class="row2"><div><b>Cluster when sideways</b><small>Cobra gauges when you turn the phone on the Drive tab. Tap Tabs in the corner to leave it.</small></div><button class="toggle" id="clBtn" onclick="clToggle()">On</button></div>
+    <div class="row2"><div><b>Shift light</b><small>Fills in from both edges starting 2,000 RPM before the best shift point, then flashes</small></div><button class="toggle" id="slBtn" onclick="slToggle()">On</button></div>
+  </div></details>
+  <details class="card grp" name="setup"><summary><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M10 21h4"/></svg><span><b>Alerts</b><small>Hear and see every warning</small></span></summary><div class="gb">
+    <button class="wide" onclick="testAlerts()">Test alerts</button>
+    <p class="sub note">Shows every warning for 8 seconds and sounds the alarm, so you can check the volume and the box's buzzer.</p>
+    <p class="sub note"><b class="bad">Red:</b> low oil pressure, lean at full throttle, coolant over 230°F, fuel pressure dropping.</p>
+    <p class="sub note"><b class="warn">Yellow:</b> running warm, lean at part throttle, fuel trims maxed, hot intake air, low fuel, charging, wideband not reading, IMRC plates not following the PCM, oil change due.</p>
+  </div></details>
+  <details class="card grp" name="setup"><summary><svg viewBox="0 0 24 24"><path d="M4 21v-6M4 11V3M12 21v-9M12 8V3M20 21v-4M20 13V3M1 15h6M9 8h6M17 17h6"/></svg><span><b>Calibrate gauges</b><small>Fuel sender, oil pressure, wideband</small></span></summary><div class="gb">
+    <h3>Fuel sender <span>now <b id="fv">--</b> V</span></h3>
+    <p class="sub">Tap what your dash fuel gauge shows right now:</p>
+    <div class="irow five"><button onclick="cmd('fuel now 0')">E</button><button onclick="cmd('fuel now 0.25')">¼</button><button onclick="cmd('fuel now 0.5')">½</button><button onclick="cmd('fuel now 0.75')">¾</button><button onclick="cmd('fuel now 1')">F</button></div>
+    <p class="sub note">Do it once now and once more after the tank drops a quarter or more. Then the box reads the tank itself.</p>
+    <p class="sub note">Or set it from the drive logs on the card: the first log counts as a full tank, and you say what the gauge shows now.</p>
+    <div class="irow"><input id="fuelNowIn" type="number" inputmode="decimal" value="0.75" placeholder="Gauge now, 0 to 1"><button class="toggle" onclick="fuelFromLogs()">Set from logs</button></div>
+    <h3>Oil pressure <span>sender <b id="oilSV">--</b> V</span></h3>
+    <p class="sub">Engine running, type what the gauge reads, then tap Match. Do it once at idle and once revved. The box assumes a 0-150 psi sender until you do.</p>
+    <div class="irow"><input id="oilIn" type="number" inputmode="decimal" placeholder="Gauge psi now"><button class="toggle" onclick="oilCal()">Match</button></div>
+    <p class="sub note">How the sender is wired on Board 2:</p>
     <div class="irow"><button class="toggle" id="od1" onclick="cmd('oil div 1')">Straight to the ADC</button><button class="toggle" id="od2" onclick="cmd('oil div 2')">100k / 100k divider</button></div>
-    <div class="sub" style="margin-top:8px">Match oil to your gauge: engine running, type what the gauge reads in the box below, then tap Match. Do it once at idle and once revved for the best match. The box assumes a 0-150 psi sender until you do.</div>
-    <div class="irow"><input id="oilIn" type="number" inputmode="decimal" placeholder="Gauge psi now"><button class="toggle" onclick="oilCal()">Match oil to gauge</button></div>
-    <div class="irow"><button class="toggle" onclick="cmd('oil cal reset')">Reset oil scale</button></div></div>
-  <div class="card"><div class="lbl">Bluetooth log <span style="opacity:.6;font-weight:400">· app v<span id="appV"></span></span></div>
-    <p class="sub" style="margin:4px 0 8px">Every connect try, why it failed, and every drop. Screenshot it after a rough connect.</p>
-    <pre id="connLogTxt" style="max-height:220px;overflow:auto;font-size:12px;white-space:pre-wrap;margin:0"></pre>
-    <div class="irow" style="margin-top:8px"><button class="toggle" onclick="navigator.clipboard&&navigator.clipboard.writeText(localStorage.getItem('connLog')||'').then(()=>toast('Copied'),()=>toast('Copy not allowed here: take a screenshot'))">Copy</button><button class="toggle" onclick="localStorage.removeItem('connLog');connLog('log cleared')">Clear</button></div></div>
-  <div class="card"><div class="lbl">Sensors in the box</div>
+    <div class="irow"><button class="toggle" onclick="cmd('oil cal reset')">Reset oil scale</button></div>
+    <h3>Wideband transfer</h3>
+    <div class="irow"><input id="wbs" placeholder="slope 0.1621"><input id="wbo" placeholder="offset 0.499"></div>
+    <div class="irow"><button onclick="saveWb()">Save</button></div>
+  </div></details>
+  <details class="card grp" name="setup"><summary><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="10" rx="2"/><path d="M8 7V4M12 7V4M16 7V4M8 20v-3M12 20v-3M16 20v-3"/></svg><span><b>Box and PCM</b><small>Self-test, safe mode, sensors, tune slot</small></span></summary><div class="gb">
+    <h3>Self-test</h3>
+    <p class="sub">Results show in the ⚠ list, newest on top. Car test: OBDLink in the car, key on (engine off is fine). Bench test: the box's own parts. Board test: only for the old OBD board.</p>
+    <div class="irow"><button class="toggle" onclick="cmd('test car')">Car test</button><button class="toggle" onclick="cmd('test bench')">Bench test</button><button class="toggle" onclick="cmd('test board')">Board test</button></div>
+    <div class="irow"><button onclick="cmd('status')">Box status</button></div>
+    <h3>PCM link</h3>
+    <p class="sub">If the pill says PCM 0/s with the key on, turn on safe mode: the box restarts and talks to the PCM the slow, plain way.</p>
+    <div class="irow"><button class="toggle" id="osOn" onclick="cmd('obd safe on')">Safe mode on</button><button class="toggle" id="osOff" onclick="cmd('obd safe off')">Safe mode off</button></div>
+    <h3>Sensors in the box</h3>
     <div class="kv"><span>GPS</span><span id="sGps">--</span><span>Clutch switch</span><span id="sClu">--</span><span>G sensor</span><span id="sImu">--</span></div>
-    <p class="sub" style="margin:8px 0 0">The clutch switch sets itself up after about 5 seconds of steady cruising in 3rd, 4th or 5th. Press the pedal here to check it reads "pressed".</p></div>
-  <div class="card"><div class="lbl">Trip and security</div>
-    <div class="irow"><button onclick="cmd('trip reset')">Reset trip</button></div>
-    <div class="irow"><input id="pk" type="number" placeholder="New 6-digit passkey"><button onclick="saveNum('pk','passkey',100000,999999,true)">Set</button></div>
-    <p class="sub" style="margin:8px 0 0">Battery <b id="vb">--</b> V · Coolant <b id="ect">--</b>°F · Intake <b id="iat">--</b>°F · Spark <b id="spk">--</b>°</p></div>
+    <h3>F3 tune slot in use</h3>
+    <div class="irow"><input id="slot" type="number" inputmode="numeric" placeholder="0 to 7"><button onclick="saveNum('slot','slot',0,7,true)">Save</button></div>
+    <h3>QuarterHorse logging</h3>
+    <div class="irow"><button onclick="cmd('qh start')">Start</button><button onclick="cmd('qh stop')">Stop</button><button onclick="cmd('qh status')">Status</button></div>
+    <p class="sub note">With the QuarterHorse plugged into the box, a fast log (50 samples a second) starts by itself when the engine runs and closes 20 s after it stops. Find it in Logs as fastlog_…. Stop turns auto logging off until Start.</p>
+    <div class="row2"><div><b>Body relay board</b><small>Shows lock, trunk, parking light and window buttons on the Car tab. Leave it off unless the relay board is wired in.</small></div><button class="toggle" id="relBtn" onclick="relToggle()">Not installed</button></div>
+  </div></details>
+  <details class="card grp" name="setup"><summary><svg viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg><span><b>Bluetooth</b><small>Passkey, connection history</small></span></summary><div class="gb">
+    <h3>Pairing passkey</h3>
+    <div class="irow"><input id="pk" type="number" inputmode="numeric" placeholder="New 6-digit passkey"><button onclick="saveNum('pk','passkey',100000,999999,true)">Set</button></div>
+    <h3>Connection history</h3>
+    <p class="sub">Every connect try, why it failed, and every drop. Screenshot it after a rough connect.</p>
+    <pre id="connLogTxt"></pre>
+    <div class="irow"><button class="toggle" onclick="navigator.clipboard&&navigator.clipboard.writeText(localStorage.getItem('connLog')||'').then(()=>toast('Copied'),()=>toast('Copy not allowed here: take a screenshot'))">Copy</button><button class="toggle" onclick="localStorage.removeItem('connLog');connLog('log cleared')">Clear</button></div>
+  </div></details>
+  <p class="sub ver">Cobra Box app v<span id="appV"></span></p>
 </section>
 
 <!-- Music: the box is a Bluetooth media remote, so these work with YouTube Music or any player -->
@@ -457,6 +544,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
   <button class="sel" data-tab="drive"><svg viewBox="0 0 24 24"><path d="M12 14l4-4"/><path d="M3.3 17a10 10 0 1 1 17.4 0"/></svg>Drive</button>
   <button data-tab="perf"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></svg>Performance</button>
   <button data-tab="car"><svg viewBox="0 0 24 24"><path d="M5 17h14M6 17v2M18 17v2M3 13l2-6h14l2 6v4H3z"/><circle cx="7.5" cy="13.5" r=".5"/><circle cx="16.5" cy="13.5" r=".5"/></svg>Car</button>
+  <button data-tab="fuel"><svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M7 8h4M14 12h2a2 2 0 0 1 2 2v3a1.5 1.5 0 0 0 3 0V9l-3-3"/></svg>Fuel</button>
   <button data-tab="logs"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>Logs</button>
 </nav>
 
@@ -502,7 +590,7 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 <script>
 // Self-update: a plain refresh is enough. version.json is fetched fresh (never cached); if it names a
 // newer version than this copy, the page reloads itself at ?v=<new>, which the phone has never cached.
-const APP_V=38;
+const APP_V=39;
 (function(){
   try{
     const q=new URLSearchParams(location.search), seen=+q.get('v')||0;
@@ -550,8 +638,9 @@ const TIPS=['Clean launch. Do it the same way again.',
   'Clutch came out slowly. Once the car is rolling, let it out quicker.',
   'Slow 60 ft. Try a little more launch RPM.'];
 
-/* Tabs. Setup lives behind the gear icon to keep the bottom bar to four. */
+/* Tabs. Setup lives behind the gear icon to keep the bottom bar to five. */
 function show(tab){
+  if(tab!=='setup') prevTab=tab; $('setupBtn').classList.toggle('sel',tab==='setup'); if(tab==='car'&&window.loadCar) loadCar();
   document.querySelectorAll('section').forEach(x=>x.classList.toggle('sel',x.id==='tab-'+tab));
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('sel',x.dataset.tab===tab));
   if(tab==='logs'&&cCmd) cmd('list');
@@ -560,7 +649,13 @@ function show(tab){
   scrollTo(0,0);
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
-$('setupBtn').onclick=()=>show('setup');
+// The gear opens Setup and, tapped again, goes back to where you were.
+let prevTab='drive';
+$('setupBtn').onclick=()=>show($('tab-setup').classList.contains('sel')?prevTab:'setup');
+// Performance pages: remembered between visits
+function perf(p){ document.querySelectorAll('#pseg button').forEach(b=>b.classList.toggle('sel',b.dataset.p===p)); document.querySelectorAll('.pg').forEach(x=>x.classList.toggle('sel',x.id==='p-'+p)); LS.set('perfPage',p); if(p==='g') setTimeout(gDraw,0); }
+document.querySelectorAll('#pseg button').forEach(b=>b.onclick=()=>perf(b.dataset.p));
+{ const p=LS.get('perfPage'); if(p&&$('p-'+p)) setTimeout(()=>perf(p),0); }
 
 /* Bluetooth */
 // Connecting: the first time needs a tap (the browser's device picker). After that the page connects by itself
@@ -688,6 +783,10 @@ function cmd(t){
   return writing;
 }
 
+/* Small bar under a reading: how full 0-1, colour by class. 'dot' = a marker instead of a bar (lambda, 1.00 in the middle). */
+function meter(id,p,cls){ const e=$(id); if(!e) return; const ok=isFinite(p); p=ok?Math.max(0,Math.min(1,p)):0;
+  if(cls==='dot'){ e.style.left=(p*100).toFixed(1)+'%'; e.style.opacity=ok?1:0; return; }
+  e.style.width=(p*100).toFixed(1)+'%'; if(e.className!==(cls||'')) e.className=cls||''; }
 /* Live data */
 function chip(id,on,cls){const c=$(id);c.classList.toggle('show',!!on);c.classList.toggle(cls,!!on)}
 // A frame may arrive in pieces if the Bluetooth link only carries short messages: join them until the closing brace.
@@ -717,7 +816,7 @@ function onLive(txt){
     // The box has no clock: send the time once per connection (firmware that reports "oh" understands it),
     // so QuarterHorse logs get the same names as the laptop's.
     if(!timeSent&&d.oh!=null){ timeSent=true; cmd('time '+Math.floor(Date.now()/1000)+' '+(-new Date().getTimezoneOffset())); }
-    lastMph=d.mph; lastA=d; carState.rpm=d.rpm||0; slGear=d.g||0; slFeed(d.rpm);
+    lastMph=d.mph; carState.mph=d.mph||0; lastA=d; carState.rpm=d.rpm||0; slGear=d.g||0; slFeed(d.rpm);
     glFeed('rpm',d.rpm); glFeed('mph',d.mph);
     onKnock(d);
     $('gear').textContent=d.g||'N';
@@ -729,18 +828,19 @@ function onLive(txt){
     const b=$('bar'); b.style.width=(p*100)+'%'; b.style.background=p>.92?'var(--red)':p>.7?'var(--amber)':'var(--green)';
     $('afr').textContent=fmt(lam(d.afr),2); $('oil').textContent=fmt(d.oil); $('oilSV').textContent=d.ov==null?'--':Number(d.ov).toFixed(2); $('fp').textContent=fmt(d.fp); $('fpSub').style.display=d.fp==null?'none':'';
     $('afrSrc').textContent=d.afr==null?'':['box tap','from the PCM','from the QuarterHorse'][d.as||0]||'';
+    meter('mOil',d.oil/80,d.oil<8&&d.rpm>350?'bad':'good'); meter('mEct',(d.ect-100)/160,d.ect>230?'bad':d.ect>220?'warn':d.ect<160?'cold':'good'); meter('mAfr',(lam(d.afr)-.7)/.6,'dot');
     $('spk').textContent=fmt(d.spk,1); $('ect').textContent=fmt(d.ect); $('iat').textContent=fmt(d.iat);
     if(runOpen&&lastC&&lastC.rs===1) $('rSub').textContent=d.rpm?`Launch RPM ${fmt(d.rpm)}`:'';
   }else if(d.f==='B'){
     $('mpg').textContent=fmt(d.mpg,1); $('trip').textContent=fmt(d.trip,1); tripMpg=d.trip;
     $('gal').textContent=fmt(d.gal,1); $('range').textContent=fmt(d.rg);
-    $('tcost').textContent=d.tc==null?'$--':'$'+fmt(d.tc,2);
-    $('fTank').textContent=fmt(d.tm,1); $('fMiles').textContent=fmt(d.mf); $('fRange').textContent=d.rg==null?'--':fmt(d.rg)+' mi';
-    $('fGal').textContent=d.gal==null?'--':fmt(d.gal,1)+' gal'; $('fAvg').textContent=d.ma==null?'after 1st fill-up':fmt(d.ma,1)+' mpg';
+    
+    $('fTank').textContent=fmt(d.tm,1); $('fMiles').textContent=fmt(d.mf); $('fRange').textContent=d.rg==null?'--':fmt(d.rg)+' mi'; meter('mGal',d.gal/15.4,d.gal<2.5?'bad':d.gal<4?'warn':''); meter('mTank',d.gal/15.4,d.gal<2.5?'bad':d.gal<4?'warn':''); meter('mMpg',d.mpg/35,''); meter('mVb',(d.vb-11)/4.5,(lastA.rpm>350?d.vb<12.8:d.vb<12.2)?'bad':'good');
+    $('fGal').textContent=fmt(d.gal,1); $('fAvg').textContent=d.ma==null?'after 1st fill-up':fmt(d.ma,1)+' mpg';
     $('fTrip').textContent=fmt(d.mi,1)+' mi · '+fmt(d.trip,1)+' mpg'+(d.tc==null?'':' · $'+fmt(d.tc,2));
     onOdo(d);
     const m=d.ma??d.tm; $('fCpm').textContent=(d.pr!=null&&m)?'$'+(d.pr/m).toFixed(3):'--';
-    $('fv').textContent=fmt(d.ff??d.fv,2); $('fvT').textContent=fmt(d.ff??d.fv,2); $('vb').textContent=fmt(d.vb,1); $('vbD').textContent=fmt(d.vb,1);
+    $('fv').textContent=fmt(d.ff??d.fv,2); $('vbD').textContent=fmt(d.vb,1);
     { const v=d.vb, run=(lastA&&lastA.rpm>350); $('vbSub').textContent=v==null?'--':run?(v>=13.5?'charging':v>=12.8?'charging low':'not charging'):(v>=12.6?'full':v>=12.2?'half':'low');
       $('vbD').style.color=v==null?'':(run?v<12.8:v<12.2)?'#ff6b5b':''; }
     chip('c-fan',d.flo||d.fhi,d.fhi?'amber':'blue'); $('c-fan').textContent=d.fhi?'Fan high':'Fan';
@@ -753,7 +853,7 @@ function onLive(txt){
   }else if(d.f==='G'){ onG(d);
     // G comes 10 times a second: use its RPM (r) and MPH (m) so the big numbers move smoothly.
     if(d.r!=null){ glFeed('rpm',d.r); carState.rpm=d.r; }
-    if(d.m!=null){ glFeed('mph',d.m); lastMph=d.m; CL.mph=d.m; } }
+    if(d.m!=null){ glFeed('mph',d.m); lastMph=d.m; carState.mph=d.m; CL.mph=d.m; } }
   else if(d.f==='C'){ onRun(d); }
   else if(d.f==='D'){
     onAlerts(d.al||0); onImrc(d);
@@ -875,8 +975,9 @@ const n0=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:0});
 function onOdo(d){
   if(d.odo==null) return; ODO={odo:d.odo,ol:d.ol,oi:d.oi,os:d.os};
   $('odoV').textContent=d.os?n0(d.odo)+' mi':'not set yet';
-  $('oilV').textContent=d.ol==null?'--':d.ol>=0?`in ${n0(d.ol)} mi (at ${n0(d.odo+d.ol)})`:`overdue by ${n0(-d.ol)} mi`;
-  $('oilV').className=d.ol!=null&&d.ol<0?'bad':d.ol!=null&&d.ol<150?'warn':'';
+  $('oilV').textContent=d.ol==null?'--':d.ol>=0?`${n0(d.ol)} mi to go`:`${n0(-d.ol)} mi overdue`;
+  { const oi=d.oi||2000; meter('mOilLife',d.ol/oi,d.ol<0?'bad':d.ol<150?'warn':'good'); }
+  $('oilV').className='num big2n '+(d.ol!=null&&d.ol<0?'bad':d.ol!=null&&d.ol<150?'warn':'');
   if(!$('oilInt').value&&d.oi) $('oilInt').placeholder=`Every ${n0(d.oi)} mi`;
 }
 function odoSet(){ const v=parseFloat(val('odoIn')); if(!(v>=0)){ toast('Type the dash odometer reading'); return; } cmd('odo set '+v); $('odoIn').value=''; }
@@ -1034,7 +1135,7 @@ function clDraw(now){
     c.fillStyle=low||hi?CRED:'#111'; c.fillText(`BATT ${v==null?'--':v.toFixed(1)} V`,L.sx,L.cy+R*0.49); }
   c.fillStyle='#111';
   const gtxt=CL.g?String(CL.g):'N', tip=CL.eg&&CL.g&&CL.eg!==CL.g?(CL.eg>CL.g?' ^':' v')+CL.eg:'';
-  clLcd(c,L.sx,L.cy+R*0.6,R*0.5,R*0.16,'GEAR '+gtxt+tip);
+  clLcd(c,L.sx,L.cy+R*0.62,tip?R*0.68:R*0.5,R*0.15,'GEAR '+gtxt+tip);
   clNeedle(c,L.sx,L.cy,R,ta,0.92); clGlass(c,L.sx,L.cy,R);
   // shift lights: arc of LEDs over the tach, both ends toward the middle, yellow to red, flash at the shift point
   const N=15, p=slP, flash=p>=1&&(performance.now()%180)<90, lit=Math.round(p*Math.ceil(N/2));
@@ -1201,13 +1302,13 @@ function svtDraw(now){
   if(document.hidden||now-svtLast<32) return;
   const cv=$('svtCv'); if(!svtOn||!cv.offsetParent) return;
   const dpr=Math.min(3,devicePixelRatio||1), W=cv.clientWidth, H=cv.clientHeight;
-  const mph0=GL.mph.s==null?null:Math.round(Math.max(0,GL.mph.s)), rpm0=GL.rpm.s==null?0:Math.round(Math.max(0,GL.rpm.s)/10);
-  const adv0=$('adv'), key=[W,H,dpr,mph0,rpm0,$('gear').textContent,adv0.classList.contains('show')?adv0.className+adv0.textContent:''].join('|');
+  const rpm0=GL.rpm.s==null?0:Math.round(Math.max(0,GL.rpm.s)/10);
+  const key=[W,H,dpr,rpm0,GL.rpm.s==null].join('|');
   if(key===svtKey) return;
   svtKey=key; svtLast=now;
   if(cv.width!==Math.round(W*dpr)){ cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); }
   const c=cv.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,W,H);
-  const R=Math.min(H*0.47,W*0.44), cx=W*0.5, cy=H*0.5, A0=Math.PI*0.75, A1=Math.PI*2.25, MAX=8000;
+  const R=Math.min(H,W)*0.5-9, cx=W*0.5, cy=H*0.5, A0=Math.PI*0.75, A1=Math.PI*2.25, MAX=8000;
   const ang=v=>A0+(A1-A0)*Math.min(1,Math.max(0,v/MAX));
   let g; const fk=W+'|'+H+'|'+dpr;
   if(svtFaceKey===fk&&svtFace){ c.setTransform(1,0,0,1,0,0); c.drawImage(svtFace,0,0); c.setTransform(dpr,0,0,dpr,0,0); }
@@ -1232,18 +1333,11 @@ function svtDraw(now){
   c.save(); c.translate(cx,cy-R*0.36); c.transform(1,0,-0.22,1,0,0); c.font=`900 ${Math.round(R*0.2)}px -apple-system,system-ui,sans-serif`;
   c.fillStyle=SONIC; c.strokeStyle='#0b3a66'; c.lineWidth=1; c.fillText('SVT',0,0); c.strokeText('SVT',0,0); c.restore();
   c0.setTransform(1,0,0,1,0,0); c0.drawImage(svtFace,0,0); c0.setTransform(dpr,0,0,dpr,0,0); } }
-  // speed LCD (orange on black) + gear box
-  const mph=GL.mph.s==null?null:Math.max(0,GL.mph.s), rpm=GL.rpm.s==null?0:Math.max(0,GL.rpm.s);
-  const lw=R*0.4, lh=R*0.21, lx=cx-R*0.3, ly=cy+R*0.38;   // sits between the 0 and 8 numerals
-  c.fillStyle='#0b0b0b'; c.fillRect(lx,ly,lw,lh); c.strokeStyle='#555'; c.lineWidth=1.5; c.strokeRect(lx,ly,lw,lh);
-  c.font=`italic 700 ${Math.round(lh*0.74)}px ui-monospace,Menlo,monospace`; c.fillStyle='#ff9d1c'; c.textAlign='center';
-  c.fillText(mph==null?'--':String(Math.round(mph)),lx+lw*0.38,ly+lh*0.55);
-  c.font=`italic 700 ${Math.round(lh*0.28)}px -apple-system,system-ui,sans-serif`; c.fillText('MPH',lx+lw*0.86,ly+lh*0.7);
-  const gear=$('gear').textContent||'N', gs=R*0.19, gx=cx+R*0.22, gy=ly+lh/2;
-  c.fillStyle='#0b0b0b'; c.fillRect(gx-gs/2,gy-gs/2,gs,gs); c.strokeStyle='#555'; c.strokeRect(gx-gs/2,gy-gs/2,gs,gs);
-  c.font=`italic 800 ${Math.round(gs*0.72)}px ui-monospace,Menlo,monospace`; c.fillStyle='#ff9d1c'; c.fillText(gear,gx,gy+gs*0.04);
-  // digital rpm under the dial, left
-  c.font=`italic 700 ${Math.round(R*0.11)}px -apple-system,system-ui,sans-serif`; c.fillStyle='#222'; c.fillText((Math.round(rpm/10)*10).toLocaleString('en-US'),cx,cy+R*0.2);
+  // digital rpm (orange on black) between the 0 and the 8. Speed and gear are the big numbers beside the dial.
+  const rpm=GL.rpm.s==null?0:Math.max(0,GL.rpm.s), lw=R*0.62, lh=R*0.24, ly=cy+R*0.40;
+  c.beginPath(); c.roundRect(cx-lw/2,ly,lw,lh,R*0.035); c.fillStyle='#0b0b0b'; c.fill(); c.strokeStyle='#6a6e75'; c.lineWidth=1.2; c.stroke();
+  c.textAlign='center'; c.textBaseline='middle'; c.font=`italic 700 ${Math.round(lh*0.78)}px ui-monospace,Menlo,monospace`; c.fillStyle='#ff9d1c';
+  c.fillText(GL.rpm.s==null?'----':String(Math.round(rpm/10)*10),cx,ly+lh*0.54);
   // needle
   const a=ang(rpm); c.save(); c.shadowColor='rgba(0,0,0,.35)'; c.shadowBlur=4; c.shadowOffsetY=2;
   c.beginPath(); c.moveTo(cx+Math.cos(a+Math.PI/2)*R*0.035,cy+Math.sin(a+Math.PI/2)*R*0.035); c.lineTo(cx+Math.cos(a)*R*0.9,cy+Math.sin(a)*R*0.9);
@@ -1251,8 +1345,6 @@ function svtDraw(now){
   c.fillStyle=SONIC; c.fill(); c.restore();
   g=c.createRadialGradient(cx-R*.03,cy-R*.03,1,cx,cy,R*0.12); g.addColorStop(0,'#555'); g.addColorStop(1,'#050505');
   c.beginPath(); c.arc(cx,cy,R*0.11,0,2*Math.PI); c.fillStyle=g; c.fill();
-  // MPG tip under the gear box
-  const adv=$('adv'); if(adv.classList.contains('show')){ c.font=`italic 700 ${Math.round(R*0.085)}px -apple-system,system-ui,sans-serif`; c.fillStyle=adv.classList.contains('down')?'#ffb224':'#2fbf71'; c.fillText(adv.textContent,cx,cy+R*0.78); }
 }
 requestAnimationFrame(svtDraw);
 requestAnimationFrame(glFrame);
@@ -1448,324 +1540,27 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) wake(); 
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
-/* 3D car view on the Car tab. Shows what the box knows: engine running (body idles with a light shake,
-   rocks once at start-up), parking lights, how far each window is down, and body lean from the G meter.
-   The car is a 1996 Mustang Cobra coupe built here (SN95 proportions in inches) until the owner's own photo scan
-   (car.glb) replaces the body. Window positions come from the box ("wl"/"wr", 0-100 % down); without
-   them the page estimates from how long the window buttons were held (WIN_TRAVEL_S end to end). */
-import * as THREE from 'three';
-import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
-
-const WIN_TRAVEL_S = 3.5;                 // full up-to-down time of an SN95 window motor (estimate)
-const S = window.carState;                // written by the main script from the box frames
-const $ = id => document.getElementById(id);
-const cv = $('c3'), wrap = $('c3wrap');
-const renderer = new THREE.WebGLRenderer({canvas: cv, antialias: true, alpha: true});
-renderer.setPixelRatio(Math.min(2, devicePixelRatio));
-renderer.localClippingEnabled = true;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-const scene = new THREE.Scene();
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-const cam = new THREE.PerspectiveCamera(30, 2, 1, 5000);
-cam.position.set(260, 120, 330);
-const ctl = new OrbitControls(cam, cv);
-ctl.target.set(0, 22, 0); ctl.enablePan = false; ctl.enableZoom = false; ctl.enableDamping = true;
-ctl.minPolarAngle = 0.35; ctl.maxPolarAngle = 1.45; ctl.autoRotate = true; ctl.autoRotateSpeed = 0.6;
-let idleAt = 0; ctl.addEventListener('start', () => { ctl.autoRotate = false; idleAt = 0; });
-ctl.addEventListener('end', () => { idleAt = performance.now() + 10000; });
-scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x202020, 1.1));
-const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(120, 260, 160); scene.add(sun);
-
-/* ---------- materials ---------- */
-let paintHex = localStorage.getItem('carPaint') || '#0b0c0f';   // black, like the owner's car, until set
-if (paintHex === '#a3141c') paintHex = '#0b0c0f';                  // old Laser Red default
-const DS = THREE.DoubleSide;
-const paint = new THREE.MeshPhysicalMaterial({side: DS, color: paintHex, metalness: 0.15, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03});
-const mesh = new THREE.MeshStandardMaterial({side: DS, color: 0x2a2d32, roughness: 0.55, metalness: 0.4});         // grille / vent mesh
-const black = new THREE.MeshStandardMaterial({side: DS, color: 0x07080a, roughness: 0.6, metalness: 0.1});          // trim, openings
-const glassD = new THREE.MeshPhysicalMaterial({side: DS, color: 0x07090c, metalness: 0.1, roughness: 0.04, clearcoat: 1}); // fixed glass
-const chrome = new THREE.MeshStandardMaterial({side: DS, color: 0xe4e7eb, metalness: 1, roughness: 0.14});
-const rubber = new THREE.MeshStandardMaterial({side: DS, color: 0x141414, roughness: 0.92});
-const rimM = new THREE.MeshStandardMaterial({side: DS, color: 0xd2d5da, metalness: 0.85, roughness: 0.26});
-const plateM = new THREE.MeshStandardMaterial({side: DS, color: 0xd9dde0, roughness: 0.5});
-const beltY = 37;                                                   // window sill height, inches
-const sill = new THREE.Plane(new THREE.Vector3(0, 1, 0), -beltY), sillW = sill.clone();
-const glassM = new THREE.MeshPhysicalMaterial({side: DS, color: 0x101820, metalness: 0.4, roughness: 0.05, transparent: true, opacity: 0.88, clippingPlanes: [sillW]});
-const lamp = (c, e, r = 0.12) => new THREE.MeshStandardMaterial({side: DS, color: c, emissive: e, emissiveIntensity: 0, roughness: r, metalness: 0.4});
-const headM = lamp(0xaab3bd, 0xfff4dc, 0.05), parkM = lamp(0xd98614, 0xffa020), tailM = lamp(0x6e0a0a, 0xff1a10), fogM = lamp(0xe8e2cf, 0xfff0c0, 0.05);
-const backupM = lamp(0xb9b9b9, 0xffffff, 0.1);
-
-/* ---------- dimensions (inches; x from the front bumper, y off the ground, z toward the passenger side) ----------
-   Measured from photos of a stock black '96 Cobra coupe: side profile scaled by the 101.3 in wheelbase,
-   overhangs set to the factory 181.5 in length, widths from the straight front and rear shots. */
-const L = 181.5, WB = 101.3, FA = 36, RA = FA + WB, TR = 12.6, AR = 13.8, X = x => L / 2 - x;
-const car = new THREE.Group(), body = new THREE.Group(); car.add(body); scene.add(car);
-// smooth curve through the points (Catmull-Rom), no flat spots at each point
-const crT = (t, p) => { if (t <= p[0][0]) return p[0][1]; const n = p.length; if (t >= p[n - 1][0]) return p[n - 1][1];
-  let i = 1; while (t > p[i][0]) i++; const P = k => p[Math.max(0, Math.min(n - 1, k))], [x1, y1] = P(i - 1), [x2, y2] = P(i), u = (t - x1) / (x2 - x1);
-  const m1 = (y2 - P(i - 2)[1]) / ((x2 - P(i - 2)[0]) || 1) * (x2 - x1), m2 = (P(i + 1)[1] - y1) / ((P(i + 1)[0] - x1) || 1) * (x2 - x1);
-  return (2*u*u*u - 3*u*u + 1) * y1 + (u*u*u - 2*u*u + u) * m1 + (-2*u*u*u + 3*u*u) * y2 + (u*u*u - u*u) * m2; };
-const TOPC = [[0, 20], [0.5, 23.6], [1.4, 26.6], [2.8, 28.7], [5, 29.9], [11, 32.1], [22, 34.2], [37, 36.1], [50, 37.6], [58, 38.2], [66, 37.8], [100, 37.6], [140, 38.4], [150, 40.1], [157, 40.3], [165, 39.7], [171, 38.8], [174.5, 37.8], [176.4, 36.2], [177.2, 33], [177.6, 28], [178, 22.6], [179.6, 21.4], [181, 19.8], [181.5, 17]];
-const CROWN = [[0, 0.2], [2.8, 0.5], [6, 1.2], [20, 2.1], [50, 2.3], [58, 1.4], [66, 0.6], [140, 0.6], [150, 1.6], [168, 1.3], [175, 0.6], [177, 0.2], [181.5, 0.15]];
-const HWT = [[0, 24], [0.6, 28], [1.8, 31], [4.5, 33.4], [10, 34.9], [25, 35.5], [40, 35.8], [100, 35.9], [150, 35.9], [165, 35.6], [172, 34.9], [177, 33.6], [180, 31.6], [181.5, 28]];
-const INSET = [[0, 1.6], [8, 2.6], [40, 3.2], [70, 3.6], [140, 3.6], [160, 3.2], [181.5, 2]];
-const YW = [[0, 17.5], [6, 21], [30, 23.5], [100, 25], [150, 26], [172, 25.5], [181.5, 21.5]];
-const BOT = [[0, 11], [1, 9.2], [3, 8.4], [20, 8.3], [160, 8.3], [172, 9.4], [179.5, 10.8], [181.5, 12.4]];
-const ROOF = [[58.4, 38.4], [62, 40.4], [70, 44.6], [81.5, 51.2], [88, 52.8], [95, 53.3], [104, 53.1], [113, 52.2], [126, 48.8], [140, 44.9], [148, 42.2], [152.5, 40.6]];
-const ROOFW = [[58.4, 30], [70, 26], [81.5, 23.2], [95, 23.6], [113, 23.1], [126, 22.2], [152.5, 20]];
-const edgeTop = x => crT(x, TOPC) - crT(x, CROWN);
-const belt = x => edgeTop(x) - 0.1;
-
-// uniform Catmull-Rom through 2D points, seg samples per span
-function crPath(P, seg) { const out = [], n = P.length, Q = k => P[Math.max(0, Math.min(n - 1, k))];
-  for (let i = 0; i < n - 1; i++) { const p0 = Q(i - 1), p1 = Q(i), p2 = Q(i + 1), p3 = Q(i + 2);
-    for (let s = 0; s < seg; s++) { const t = s / seg, t2 = t * t, t3 = t2 * t;
-      out.push([0, 1].map(k => 0.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3))); } }
-  out.push(P[n - 1].slice()); return out; }
-// half cross-section of the body at x: bottom centre -> rocker -> widest point -> shoulder -> top centre
-function bodyHalf(x) {
-  const top = crT(x, TOPC), cr = crT(x, CROWN), eT = top - cr, hw = crT(x, HWT), ins = crT(x, INSET);
-  let yb = crT(x, BOT);
-  for (const c of [FA, RA]) { const d = Math.abs(x - c); if (d < AR) yb = Math.max(yb, TR + Math.sqrt(AR * AR - d * d)); }
-  yb = Math.min(yb, eT - 3);
-  const yw = Math.min(Math.max(crT(x, YW), yb + 1.6), eT - 2);
-  return crPath([[0, yb], [Math.max(0.6, hw - 5), yb], [hw - 1.7, yb + 0.8], [hw - 0.45, yb + 0.42 * (yw - yb)], [hw, yw],
-    [hw - 0.45, yw + 0.5 * (eT - yw)], [hw - ins + 0.8, eT - 0.35], [hw - ins - 1.2, eT + 0.1 * cr], [0.5 * (hw - ins), top - 0.12 * cr], [0, top]], 5);
-}
-// half cross-section of the cabin (greenhouse): sits on the belt, tumblehome up to a rounded roof
-function cabHalf(x) {
-  const yB = belt(x), yR = Math.max(yB + 0.3, crT(x, ROOF)), h = yR - yB, wb = crT(x, HWT) - crT(x, INSET) - 0.9, wr = Math.min(wb - 0.5, crT(x, ROOFW));
-  return crPath([[0, yB - 1.5], [wb, yB - 1.5], [wb, yB], [wb - 0.4 * (wb - wr) + 0.5, yB + 0.45 * h], [wr + 1.0, yR - Math.min(1.5, 0.3 * h)], [wr - 1.6, yR - Math.min(0.35, 0.08 * h)], [0, yR]], 5);
-}
-// mesh through a run of half sections, mirrored to both sides
-function shell(x0, x1, step, half, mat, capEnds = true) {
-  const xs = []; for (let x = x0; x < x1 - 1e-6; x += step) xs.push(x); xs.push(x1);
-  const pos = [], idx = []; let m = 0;
-  xs.forEach(x => { const h = half(x), ring = h.concat(h.slice(1, -1).reverse().map(([z, y]) => [-z, y])); m = ring.length; ring.forEach(([z, y]) => pos.push(X(x), y, z)); });
-  for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < m; j++) { const a = i * m + j, b = i * m + (j + 1) % m; idx.push(a, a + m, b, b, a + m, b + m); }
-  if (capEnds) [0, xs.length - 1].forEach(i => { const h = half(xs[i]), c = pos.length / 3; let cy = 0; h.forEach(p => cy += p[1]); pos.push(X(xs[i]), cy / h.length, 0);
-    for (let j = 0; j < m; j++) idx.push(c, i * m + j, i * m + (j + 1) % m); });
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, mat); body.add(mesh); return mesh;
-}
-/* surface lookups, so lamps, vents and trim sit right on the body */
-function inHalf(h, z, y) { z = Math.abs(z); let inside = false; const P = h.concat([[0, h[h.length - 1][1]]]);
-  for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [zi, yi] = P[i], [zj, yj] = P[j];
-    if ((yi > y) !== (yj > y) && z < (zj - zi) * (y - yi) / (yj - yi) + zi) inside = !inside; } return inside; }
-function sideZ(h, y) { let best = null; for (let i = 0; i < h.length - 1; i++) { const [z1, y1] = h[i], [z2, y2] = h[i + 1];
-    if ((y1 - y) * (y2 - y) <= 0 && y1 !== y2) { const z = z1 + (z2 - z1) * (y - y1) / (y2 - y1); if (best == null || z > best) best = z; } } return best; }
-function topY(h, z) { z = Math.abs(z); let best = null; for (let i = 0; i < h.length - 1; i++) { const [z1, y1] = h[i], [z2, y2] = h[i + 1];
-    if ((z1 - z) * (z2 - z) <= 0 && z1 !== z2) { const y = y1 + (y2 - y1) * (z - z1) / (z2 - z1); if (best == null || y > best) best = y; } } return best; }
-function frontX(z, y) { let a = 0; for (let x = 0; x < 60; x += 0.25) { if (inHalf(bodyHalf(x), z, y)) { let lo = a, hi = x; for (let k = 0; k < 8; k++) { const md = (lo + hi) / 2; if (inHalf(bodyHalf(md), z, y)) hi = md; else lo = md; } return hi; } a = x; } return null; }
-function rearX(z, y) { let a = L; for (let x = L; x > L - 60; x -= 0.25) { if (inHalf(bodyHalf(x), z, y)) { let lo = x, hi = a; for (let k = 0; k < 8; k++) { const md = (lo + hi) / 2; if (inHalf(bodyHalf(md), z, y)) lo = md; else hi = md; } return lo; } a = x; } return null; }
-// a patch laid on the body: f(u,v) -> [a,b] in the plane of the view, mode says which way it is projected
-function patch(f, mode, off, mat, N = 16, M = 8, side = 1) {
-  const pos = [], idx = [];
-  for (let i = 0; i <= N; i++) for (let j = 0; j <= M; j++) { const [a, b] = f(i / N, j / M); let p;
-    if (mode === 'front') { const x = frontX(a, b); p = [X((x ?? 0) - off), b, a]; }
-    else if (mode === 'rear') { const x = rearX(a, b); p = [X((x ?? L) + off), b, a]; }
-    else if (mode === 'side') { const z = sideZ(bodyHalf(a), b); p = [X(a), b, side * ((z ?? 0) + off)]; }
-    else if (mode === 'cab') { const z = sideZ(cabHalf(a), b); p = [X(a), b, side * ((z ?? 0) + off)]; }
-    else { const y = topY(bodyHalf(a), b); p = [X(a), (y ?? 0) + off, b]; }
-    pos.push(...p); }
-  for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a = i * (M + 1) + j, b = a + M + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, mat); body.add(mesh); return mesh;
-}
-const quad = q => (u, v) => { const b = [q[0][0] + (q[3][0] - q[0][0]) * u, q[0][1] + (q[3][1] - q[0][1]) * u], t = [q[1][0] + (q[2][0] - q[1][0]) * u, q[1][1] + (q[2][1] - q[1][1]) * u]; return [b[0] + (t[0] - b[0]) * v, b[1] + (t[1] - b[1]) * v]; };
-const oval = (ca, cb, ra, rb, r0 = 0) => (u, v) => { const a = u * 2 * Math.PI, r = r0 + (1 - r0) * v; return [ca + Math.cos(a) * ra * r, cb + Math.sin(a) * rb * r]; };
-// thin trim line (panel gaps, scoop edge) along projected points
-function line(pts3, mat = black, r = 0.09) { const c = new THREE.CatmullRomCurve3(pts3.map(p => new THREE.Vector3(...p)));
-  const m = new THREE.Mesh(new THREE.TubeGeometry(c, Math.max(8, pts3.length * 3), r, 5, false), mat); body.add(m); return m; }
-const onSide = (x, y, s, off = 0.06) => [X(x), y, s * ((sideZ(bodyHalf(x), y) ?? 0) + off)];
-const onTop = (x, z, off = 0.06) => [X(x), (topY(bodyHalf(x), z) ?? 0) + off, z];
-
-/* ---------- body + cabin ---------- */
-shell(0, L, 0.75, bodyHalf, paint);
-shell(58.4, 152.5, 0.75, cabHalf, paint);
-// windshield and back glass: slightly narrower, taller copies of the cabin that show through as glass, leaving the pillars in paint
-const cabGlass = (kz, dy) => x => { const h = cabHalf(x), yB = belt(x), H = Math.max(0.3, crT(x, ROOF) - yB); return h.map(([z, y]) => [z * kz, y + dy * Math.max(0, (y - yB) / H)]); };
-shell(58.8, 81.5, 0.5, cabGlass(0.9, 0.22), glassD);
-shell(113, 150.5, 0.5, cabGlass(0.8, 0.22), glassD);
-// side glass: door glass (slides down, clipped at the sill) over a dark opening, fixed quarter windows behind the B-pillar
-const doorWin = [[71.5, beltY + 0.3], [80, 49.4], [111.4, 49.9], [111.6, beltY + 0.3]];
-const quarterWin = [[113.6, beltY + 0.6], [113.6, 49.6], [121.5, 47.4], [128.6, beltY + 1.6]];
-[-1, 1].forEach(s => { patch(quad(doorWin), 'cab', 0.1, black, 18, 8, s); patch(quad(quarterWin), 'cab', 0.12, glassD, 12, 8, s); });
-const panes = [-1, 1].map(s => patch(quad(doorWin), 'cab', 0.24, glassM, 18, 8, s));
-// wheel-well liners so you can't see through the arches
-[FA, RA].forEach(c => { const w = new THREE.Mesh(new THREE.CylinderGeometry(AR - 0.25, AR - 0.25, 64, 32, 1, true), black); w.rotation.x = Math.PI / 2; w.position.set(X(c), TR, 0); body.add(w); });
-
-/* ---------- '96 Cobra details ---------- */
-// front: swept clear headlights with the amber corner lamp wrapping onto the fender, honeycomb grille with the cobra, lower intake, round fogs
-[-1, 1].forEach(s => {
-  patch(quad([[s * 13.4, 20.6], [s * 14.2, 25.6], [s * 30.6, 28.9], [s * 30.6, 21.2]]), 'front', 0.06, black);
-  patch(quad([[s * 14.2, 21.2], [s * 14.8, 25.0], [s * 30.2, 28.3], [s * 30.2, 21.8]]), 'front', 0.14, headM);
-  patch(quad([[3.8, 22.4], [3.2, 26.9], [10.3, 27.0], [10.6, 22.6]]), 'side', 0.12, parkM, 10, 6, s);
-  patch(oval(s * 26.6, 11.6, 2.6, 2.6), 'front', 0.05, black, 20, 3);
-  patch(oval(s * 26.6, 11.6, 1.95, 1.95), 'front', 0.16, fogM, 20, 3);
-});
-patch((u, v) => { const t = 2 * u - 1; return [t * 14.2, 17.6 + 1.7 * t * t + (23.2 - 17.6 - 1.7 * t * t) * v]; }, 'front', 0.08, mesh, 24, 6);
-patch(oval(0, 20.6, 0.8, 1.5), 'front', 0.2, chrome, 10, 2);
-patch((u, v) => { const t = 2 * u - 1; return [t * 22.5, 11.0 + 0.9 * t * t + 2.4 * v]; }, 'front', 0.06, black, 24, 4);
-// hood: the two round vents ahead of the cowl, chrome rims
-[-1, 1].forEach(s => { patch((u, v) => oval(51.5, s * 13, 4.9, 3.5)(u, v), 'top', 0.06, chrome, 24, 2);
-  patch((u, v) => oval(51.5, s * 13, 4.2, 2.9)(u, v), 'top', 0.12, mesh, 24, 2); });
-// panel gaps: hood, doors, decklid
-[-1, 1].forEach(s => {
-  const hz = x => s * (crT(x, HWT) - crT(x, INSET) - 0.3), hood = [];
-  for (let x = 6.5; x <= 57.5; x += 3) hood.push(onTop(x, hz(x))); line(hood);
-  [70.6, 112.4].forEach(xd => { const d = []; for (let y = 9.5; y <= beltY - 0.3; y += 2) d.push(onSide(xd + (y - 9.5) * 0.015, y, s)); line(d); });
-  const dl = []; for (let x = 151.5; x <= 173.5; x += 2) dl.push(onTop(x, s * (crT(x, HWT) - crT(x, INSET) - 0.5))); line(dl);
-  // side scoop ahead of the rear wheel: dark inlet with a bright edge
-  patch(quad([[113.9, 14.8], [113.9, 22.4], [122.6, 22.6], [117.4, 15.2]]), 'side', 0.03, black, 10, 8, s);
-  line([[113.9, 14.8], [113.9, 22.4], [122.6, 22.6], [120.4, 18.6], [117.4, 15.2], [113.9, 14.8]].map(([x, y]) => onSide(x, y, s, 0.1)), chrome, 0.12);
-  // door handle, red side markers at the back
-  patch(quad([[98.6, 30.6], [98.6, 31.8], [103.2, 31.8], [103.2, 30.6]]), 'side', 0.05, black, 4, 2, s);
-  patch(quad([[170.5, 18.2], [170.5, 19.2], [175.4, 19.2], [175.4, 18.2]]), 'side', 0.08, tailM, 6, 2, s);
-});
-{ const f = []; for (let z = -27; z <= 27; z += 3) f.push(onTop(6.2 + 0.0016 * z * z, z)); line(f);
-  const d = []; for (let z = -29; z <= 29; z += 3) d.push(onTop(151.4, z)); line(d); }
-// rear: smoked tri-bar tail lamps in a black surround, black centre panel with the plate, third brake light, bumper line
-[-1, 1].forEach(s => {
-  patch((u, v) => { const z = 18.2 + 17.2 * u; return [s * z, 22 + (31.8 - 22 - (u > 0.8 ? 2.2 * (u - 0.8) / 0.2 : 0)) * v]; }, 'rear', 0.05, black, 22, 6);
-  [[20, 25.1], [26, 30.7], [31.1, 34.8]].forEach(([z0, z1], k) =>
-    patch((u, v) => { const t = 2 * u - 1, yt = 31.1 - 1.1 * t * t - (k === 2 ? 0.8 : 0); return [s * (z0 + (z1 - z0) * u), 22.7 + (k === 2 ? 0.5 : 0) + (yt - 22.7) * v]; }, 'rear', 0.13, tailM, 10, 6));
-  patch(quad([[s * 20.4, 23], [s * 20.4, 24.6], [s * 24.7, 24.6], [s * 24.7, 23]]), 'rear', 0.17, backupM, 4, 2);
-});
-patch(quad([[-17.4, 21.4], [-17.4, 30.8], [17.4, 30.8], [17.4, 21.4]]), 'rear', 0.05, black, 16, 6);
-patch(quad([[-6, 22.6], [-6, 28.6], [6, 28.6], [6, 22.6]]), 'rear', 0.11, plateM, 6, 4);
-patch(quad([[-5.6, 34.3], [-5.6, 35.3], [5.6, 35.3], [5.6, 34.3]]), 'rear', 0.1, tailM, 6, 2);
-{ const b = []; for (let z = -31; z <= 31; z += 2) { const x = rearX(z, 20.6); if (x != null) b.push([X(x + 0.06), 20.6, z]); } line(b); }
-// exhaust tips under the bumper
-[-1, 1].forEach(s => { const t = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 5.8, 20, 1, true), chrome); t.rotation.z = Math.PI / 2; t.position.set(X(179), 8.6, s * 24.5); body.add(t);
-  const i = new THREE.Mesh(new THREE.CircleGeometry(1.3, 20), black); i.rotation.y = -Math.PI / 2; i.position.set(X(181.9), 8.6, s * 24.5); body.add(i); });
-// rear wing: full-width blade on two end posts, ends dropping toward the posts
-{ const pos = [], idx = [], NZ = 40, NA = 16;
-  for (let i = 0; i <= NZ; i++) { const z = -32 + 64 * i / NZ, e = Math.max(0, (Math.abs(z) - 23) / 9), yc = 44.4 - 3.4 * e * e, xc = 165.5 + 2 * (1 - (z / 32) ** 2);
-    for (let j = 0; j < NA; j++) { const a = j / NA * 2 * Math.PI; pos.push(X(xc + 6.2 * Math.cos(a)), yc + 0.8 * Math.sin(a) * (Math.cos(a) > 0 ? 0.8 : 1.2), z); } }
-  for (let i = 0; i < NZ; i++) for (let j = 0; j < NA; j++) { const a = i * NA + j, b = i * NA + (j + 1) % NA; idx.push(a, a + NA, b, b, a + NA, b + NA); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); body.add(new THREE.Mesh(g, paint));
-  [-1, 1].forEach(s => { const y0 = topY(bodyHalf(168), 29.5) ?? 39; const p = new THREE.Mesh(new THREE.BoxGeometry(6, 41.6 - y0, 2.4), paint); p.position.set(X(168.5), (41.6 + y0) / 2, s * 29.5); body.add(p); }); }
-// mirrors: teardrop housings on a sail at the front corner of the door glass
-[-1, 1].forEach(s => { const zc = sideZ(cabHalf(74), 40.5) ?? 31;
-  const hsg = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), paint); hsg.scale.set(3.6, 2.2, 2.1); hsg.position.set(X(73.8), 40.7, s * (zc + 3.2)); body.add(hsg);
-  const sail = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.6, 3.4), paint); sail.position.set(X(73.2), 39.3, s * (zc + 1.3)); body.add(sail); });
-// wipers along the bottom of the windshield
-[[-23, 2], [-2, 22]].forEach(([z0, z1]) => { const pts = []; for (let k = 0; k <= 6; k++) { const z = z0 + (z1 - z0) * k / 6, x = 61.5 + (k / 6) * 2.5; const y = topY(cabGlass(0.9, 0.22)(x), z) ?? 40; pts.push([X(x), y + 0.35, z]); } line(pts, black, 0.22); });
-// glows (cheap additive sprites instead of bloom, so phones stay smooth)
-const gTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
-  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
-const glows = [];
-const glow = (color, size, x, y, z, kind) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({map: gTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0}));
-  s.scale.set(size, size, 1); s.position.set(x, y, z); s.userData.kind = kind; body.add(s); glows.push(s); };
-[-1, 1].forEach(s => { glow(0xffa020, 12, X(5), 24.8, s * 32, 'park'); glow(0xff2010, 18, X(179.5), 27, s * 27, 'park'); });
-
-/* ---------- wheels (silver FR500-style split five-spoke, the owner's wheels), not part of the shaking body ---------- */
-const wheel = (x, w, s) => {
-  const hw = crT(x, HWT), g = new THREE.Group(); g.position.set(X(x), TR, s * (hw - 0.6 - w / 2)); car.add(g);
-  const prof = [[8.5, -w / 2], [10.6, -w / 2 - 0.15], [12, -w / 2 + 0.5], [12.6, -w / 2 + 1.8], [12.6, w / 2 - 1.8], [12, w / 2 - 0.5], [10.6, w / 2 + 0.15], [8.5, w / 2]].map(([r, y]) => new THREE.Vector2(r, y));
-  const tire = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), rubber); tire.rotation.x = Math.PI / 2; g.add(tire);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(8.45, 8.45, w - 0.6, 32, 1, true), black); barrel.rotation.x = Math.PI / 2; g.add(barrel);
-  const rotor = new THREE.Mesh(new THREE.CylinderGeometry(6.6, 6.6, 1, 28), new THREE.MeshStandardMaterial({color: 0x5a5d61, metalness: 0.7, roughness: 0.5})); rotor.rotation.x = Math.PI / 2; rotor.position.z = s * (w / 2 - 3.5); g.add(rotor);
-  const face = new THREE.Group(); face.position.z = s * (w / 2 - 1.4); g.add(face);
-  const lip = new THREE.Mesh(new THREE.TorusGeometry(8.2, 0.45, 8, 40), rimM); face.add(lip);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 1.2, 20), rimM); hub.rotation.x = Math.PI / 2; face.add(hub);
-  const cap = new THREE.Mesh(new THREE.CircleGeometry(1.2, 16), black); cap.position.z = s * 0.62; if (s < 0) cap.rotation.y = Math.PI; face.add(cap);
-  for (let i = 0; i < 10; i++) { const a = Math.floor(i / 2) * 2 * Math.PI / 5 + (i % 2 ? 0.16 : -0.16);
-    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.95, 6.0, 0.8), rimM); sp.position.set(Math.sin(a) * 5.2, Math.cos(a) * 5.2, s * -0.2); sp.rotation.z = -a; face.add(sp); }
+/* 3D car: loaded the first time the Car tab opens (or a few seconds after start), so it never slows the Drive screen. */
+const $=id=>document.getElementById(id);
+let v=null, busy=false;
+const text=(id,t,on)=>{ const e=$(id); if(e.textContent!==t) e.textContent=t; e.classList.toggle('on',!!on); };
+const saved=()=>{ let c=null; try{ c=localStorage.getItem('carPaint2'); }catch(e){} return c||'#07080a'; };
+function paint(c){ if(v) v.setPaint(c); document.querySelectorAll('#c3sw button').forEach(b=>b.classList.toggle('sel',b.dataset.c===c)); }
+window.loadCar=async()=>{
+  if(v||busy) return; busy=true;
+  try{
+    const {carView}=await import('./car3d.js?v=39');
+    v=carView({canvas:$('c3'),wrap:$('c3wrap'),state:window.carState,paint:'#07080a',url:'car.glb?v=39',
+      onReady(){ $('c3msg').remove(); paint(saved()); },
+      onFrame(st){ const S=window.carState;
+        text('c3eng',st.running?'Engine running':'Engine off',st.running); text('c3lt',S.head?'Headlights on':S.park?'Parking lights on':'Lights off',S.head||S.park);
+        const w=(n,x)=>x<.03?n+' window up':x>.97?n+' window down':n+' window '+Math.round(x*100)+'% down'; text('c3wl',w('Driver',st.est.L)); text('c3wr',w('Passenger',st.est.R)); }});
+    window._c3=v;
+  }catch(e){ busy=false; const m=$('c3msg'); if(m) m.textContent='The 3D car needs internet the first time. Tap the Car tab to try again.'; }
 };
-[-1, 1].forEach(s => { wheel(FA, 9.4, s); wheel(RA, 10.8, s); });
-// the colour picker repaints the body
-const c3color = $('c3color'); if (c3color) c3color.value = paintHex;
-
-// ground shadow
-{ const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d');
-  const g = x.createRadialGradient(64, 32, 4, 64, 32, 62); g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 64);
-  const sh = new THREE.Mesh(new THREE.PlaneGeometry(250, 115), new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false}));
-  sh.rotation.x = -Math.PI / 2; sh.position.y = 0.05; sh.name = 'shadow'; car.add(sh); }
-
-/* ---------- live state ---------- */
-const est = (() => { try { return JSON.parse(localStorage.getItem('winPos')) || {L: 0, R: 0}; } catch (e) { return {L: 0, R: 0}; } })();
-let lastT = performance.now(), wasRunning = false, startKick = 0, roll = 0, pitch = 0, saveAt = 0;
-const shown = {L: 0, R: 0};
-function setText(id, txt, cls) { const e = $(id); if (e.textContent !== txt) e.textContent = txt; e.className = cls || ''; }
-function frame(now) {
-  const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
-  // windows: box value if it sends one, else the page's own estimate from the hold buttons
-  for (const k of ['L', 'R']) {
-    const dir = S.hold[k];
-    if (dir) { est[k] = Math.min(1, Math.max(0, est[k] - dir * dt / WIN_TRAVEL_S)); saveAt = now + 500; }
-    const boxv = k === 'L' ? S.wl : S.wr;
-    if (boxv != null) est[k] = boxv / 100;
-    shown[k] += (est[k] - shown[k]) * Math.min(1, dt * 10);
-  }
-  if (saveAt && now > saveAt) { saveAt = 0; try { localStorage.setItem('winPos', JSON.stringify(est)); } catch (e) {} }
-  panes[0].position.y = -shown.L * 12.5; panes[1].position.y = -shown.R * 12.5;
-  // engine: light idle shake that fades with rpm, one rock when it fires up
-  const rpm = S.rpm || 0, running = rpm > 350;
-  if (running && !wasRunning) startKick = 1;
-  wasRunning = running; startKick *= Math.exp(-dt * 2.2);
-  const t = now / 1000, amp = running ? 0.0045 * Math.max(0.25, 1 - (rpm - 700) / 3500) : 0;
-  const shakeR = amp * (Math.sin(t * 71) + 0.5 * Math.sin(t * 113 + 1)) + startKick * 0.022 * Math.sin(t * 16);
-  // lean from the G meter: rolls toward the outside of a turn, squats under power, dives under braking
-  roll += ((-(S.gx || 0) * 0.045) - roll) * Math.min(1, dt * 6);
-  pitch += (((S.gy || 0) * 0.03) - pitch) * Math.min(1, dt * 6);
-  body.rotation.set(roll + shakeR, 0, pitch + amp * 0.4 * Math.sin(t * 89));
-  body.position.y = running ? amp * 18 * Math.sin(t * 97) : 0;
-  // lamps
-  const lit = S.park ? 1 : 0;
-  parkM.emissiveIntensity += (lit * 2.2 - parkM.emissiveIntensity) * Math.min(1, dt * 8);
-  tailM.emissiveIntensity = parkM.emissiveIntensity * 0.9;
-  headM.emissiveIntensity = S.head ? 2 : 0;
-  glows.forEach(g => g.material.opacity = parkM.emissiveIntensity / 2.2 * 0.9);
-  // clip the side glass at the sill even while the body leans
-  body.updateMatrixWorld(); sillW.copy(sill).applyMatrix4(body.matrixWorld);
-  if (idleAt && now > idleAt) { ctl.autoRotate = true; idleAt = 0; }
-  ctl.update();
-  // status lines under the car
-  setText('c3eng', running ? 'Engine running, ' + Math.round(rpm).toLocaleString('en-US') + ' rpm' : 'Engine off', running ? 'on' : '');
-  setText('c3lt', S.head ? 'Headlights on' : lit ? 'Parking lights on' : 'Lights off', lit || S.head ? 'amb' : '');
-  const wtxt = (n, v) => v < 0.03 ? n + ' window up' : v > 0.97 ? n + ' window down' : n + ' window ' + Math.round(v * 100) + '% down';
-  setText('c3wl', wtxt('Driver', est.L), (est.L > 0.03 ? 'on' : '') + ' relayui'); setText('c3wr', wtxt('Passenger', est.R), (est.R > 0.03 ? 'on' : '') + ' relayui');
-  renderer.render(scene, cam);
-}
-function size() { const w = wrap.clientWidth, h = wrap.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h;
-  cam.position.setLength(w / h < 1.3 ? 380 : 300); cam.updateProjectionMatrix(); }
-const ro = new ResizeObserver(size); ro.observe(wrap);
-// draw only while the Car tab is on screen
-renderer.setAnimationLoop(now => { if (wrap.offsetParent && !document.hidden) frame(now); else lastT = now; });
-$('c3msg').remove();
-$('c3src').textContent = '· 1996 Mustang Cobra';
-window._c3 = {cam, ctl};
-
-/* ---------- the owner's own car: photo scan (KIRI Engine), cut out of the garage and cleaned up ----------
-   car.glb is in inches, front toward +x, ground at y = 0, same as the stand-in. The scan's glass and roof
-   came out patchy, so they were rebuilt as smooth panels ("roof" and "glass" meshes); the plate is blanked.
-   When it loads it replaces the stand-in body and wheels; lean, idle shake and start rock still apply. */
-new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('car.glb?v=1', g => {
-  const scan = g.scene;
-  const roofM = new THREE.MeshPhysicalMaterial({color: 0x0b0c0f, metalness: 0.2, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide});
-  const glassS = new THREE.MeshPhysicalMaterial({color: 0x0a0e14, metalness: 0.85, roughness: 0.06, side: THREE.DoubleSide});
-  scan.traverse(o => {
-    if (!o.isMesh) return;
-    o.geometry.computeVertexNormals();
-    const n = (o.material && o.material.name) || o.name;
-    if (n === 'paint' || o.name === 'roof') o.material = roofM;
-    else if (n === 'glass' || o.name === 'glass') o.material = glassS;
-    else { const m = o.material; m.metalness = 0; m.roughness = 0.5; m.envMapIntensity = 0.35; m.side = THREE.DoubleSide; }
-  });
-  body.children.forEach(c => c.visible = false);
-  car.children.forEach(c => { if (c !== body && c.name !== 'shadow') c.visible = false; });
-  body.add(scan);
-  $('c3src').textContent = '· your car (scan)';
-  const pl = document.querySelector('.c3paint'); if (pl) pl.style.display = 'none';
-}, undefined, () => {});   // no scan file: keep the stand-in
-$('c3color').value = paintHex;
-$('c3color').addEventListener('input', e => { paintHex = e.target.value; paint.color.set(paintHex); try { localStorage.setItem('carPaint', paintHex); } catch (err) {} });
+document.querySelectorAll('#c3views button').forEach(b=>b.onclick=()=>v&&v.view(b.dataset.v));
+document.querySelectorAll('#c3sw button').forEach(b=>b.onclick=()=>{ paint(b.dataset.c); try{ localStorage.setItem('carPaint2',b.dataset.c); }catch(e){} });
+setTimeout(()=>window.loadCar(),5000);
 </script>
 
 </body>
