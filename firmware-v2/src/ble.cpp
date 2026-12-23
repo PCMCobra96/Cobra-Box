@@ -213,7 +213,7 @@ void send_frame(int frame) {
         ",\"e8\":" + n(live.t_eighth, 2) + ",\"m8\":" + n(live.mph_eighth, 1) + ",\"e4\":" + n(live.t_quarter, 2) +
         ",\"m4\":" + n(live.mph_quarter, 1) + ",\"r37\":" + n(live.t_30_70, 2) + "}";
   } else if (frame == 0) {
-    s = "{\"f\":\"A\",\"rpm\":" + n(live.rpm, 0) + ",\"mph\":" + n(live.mph, 1) + ",\"g\":" + String(live.gear) +
+    s = "{\"f\":\"A\",\"rpm\":" + n(live.rpm, 0) + ",\"mph\":" + n(live.mph, 1) + ",\"g\":" + String(live.gear_shown) +
         ",\"tp\":" + n(live.tp_pct, 0) + ",\"afr\":" + n(live.afr, 2) + ",\"oil\":" + n(live.oil_psi, 0) + ",\"fp\":" + n(live.fuel_psi, 1) +
         ",\"spk\":" + n(live.spark_deg, 1) + ",\"ect\":" + n(live.ect_f, 0) + ",\"iat\":" + n(live.iat_f, 0) + ",\"eg\":" + String(live.eco_gear) +
         ",\"ov\":" + n(live.oil_v, 2) + ",\"obd\":" + String(live.obd_ok_ms && millis() - live.obd_ok_ms < 2000 ? 1 : 0);

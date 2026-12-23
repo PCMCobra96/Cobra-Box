@@ -47,7 +47,8 @@ constexpr float DIV_VBAT   = (100.0f + 22.0f) / 22.0f;
 // ---------------- Drivetrain ----------------
 constexpr float GEAR_RATIOS[5] = {3.27f, 1.98f, 1.34f, 1.00f, 0.72f};  // Tremec TKX wide ratio
 constexpr float AXLE_RATIO = 3.73f;
-constexpr float DEFAULT_TIRE_REVS_PER_MILE = 786.0f; // ~275/40-17; learned on the road
+constexpr float DEFAULT_TIRE_REVS_PER_MILE = 805.0f; // measured from the drive logs; fine-tuned on the road
+constexpr float TIRE_REVS_LO = 765.0f, TIRE_REVS_HI = 845.0f;   // 5% either way; anything outside is a bad lesson
 constexpr float REV_LIMIT = 7000.0f;         // fuel-cut limiter in gear (NLMTHI, same in the race tune and stock)
 constexpr float SHIFT_RPM_DEFAULT = 6500.0f; // full-throttle upshift target until the box learns the real one
 constexpr float SHORT_SHIFT_MARGIN = 450.0f; // an upshift this far under target counts as a short shift
@@ -64,7 +65,7 @@ struct Live {
   float spark_deg = NAN, ect_f = NAN, iat_f = NAN;
   float stft1 = NAN, ltft1 = NAN, stft2 = NAN, ltft2 = NAN, o2b1 = NAN, o2b2 = NAN;
   uint32_t obd_ok_ms = 0;          // last good OBD reply
-  uint32_t mph_ms = 0;             // when live.mph was last set (PCM or QH)
+  uint32_t rpm_ms = 0, mph_ms = 0; // when live.rpm / live.mph were last set (PCM or QH)
   uint32_t obd_hz = 0;             // PCM readings per second (answers when polling, packets when streaming)
   uint32_t pcm_flags_ms = 0;       // fan / A/C bits last read from PCM RAM 0x1016/0x1017 (then the wire inputs are ignored)
   int fuel_loop = -1;                    // 1 = closed loop (trims are real corrections), 0 = open loop, -1 = not read
@@ -84,7 +85,8 @@ struct Live {
   float fuel_psi = NAN;            // fuel rail pressure (second ADC), read 40 times a second
   float fp_wot_peak = NAN;         // highest fuel pressure in the first second of this WOT pull (the reference for the drop check)
   // Derived
-  int gear = 0;                    // 0 = neutral / clutch in / unknown
+  int gear = 0;                    // gear engaged right now, 0 = neutral / clutch in / unknown (gear.cpp)
+  int gear_shown = 0;              // for the phone: the last gear stays up while the clutch is in for a shift
   int eco_gear = 0;                // gear for best fuel economy right now (0 = no advice: accelerating hard, coasting, stopped)
   float fuel_gph = NAN, mpg_inst = NAN, mpg_trip = NAN;
   float trip_miles = 0, trip_gal = 0;
