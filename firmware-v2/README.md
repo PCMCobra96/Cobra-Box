@@ -137,7 +137,7 @@ drive log isn't available. PCM readings still work". Everything that isn't a log
   calibration don't (they are kept in the ESP32).
 - `test/sim/run.sh` also starts the logger with no card in, and with a card that keeps cutting out.
 
-## v2.7 (Dec 23): the right gear, from RPM and speed
+## v2.7 (Dec 22): the right gear, from RPM and speed
 
 Includes everything in v2.6. The gear on the phone was N or late much of the time in 1st and 2nd, in hard pulls and after
 shifts. Cause: the PCM smooths its speed, so it runs about 3/4 of a second behind RPM, and the box divided one by the other.
