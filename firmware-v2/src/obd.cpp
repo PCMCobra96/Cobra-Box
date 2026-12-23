@@ -270,7 +270,7 @@ bool decode_pid(uint8_t pid, const char* r) {
   int A = hexb(p), B = (isxdigit((unsigned char)p[2]) && isxdigit((unsigned char)p[3])) ? hexb(p + 2) : 0;
   got_reading();
   switch (pid) {
-    case 0x0C: if (!qh_fresh()) live.rpm = (A * 256 + B) / 4.0f; break;
+    case 0x0C: if (!qh_fresh()) { live.rpm = (A * 256 + B) / 4.0f; live.rpm_ms = millis(); } break;
     case 0x0D: if (!qh_fresh()) { live.mph = A * 0.621371f; live.mph_ms = millis(); } break;   // km/h -> mph
     case 0x10: live.maf_gs = (A * 256 + B) / 100.0f; break;
     case 0x11: live.tp_pct = A * 100.0f / 255.0f; break;

@@ -1,5 +1,6 @@
 // Derived values: fuel flow, MPG, tank level, gear and RPM at each shift.
 #include "box.h"
+#include "gear.h"
 #include <Preferences.h>
 #include <Wire.h>
 
@@ -10,20 +11,14 @@ namespace {
 Preferences prefs;
 uint32_t last_ms = 0, last_save_ms = 0;
 // Shift tracking
-int held_gear = 0;           // last gear seen for a solid 0.3 s
-int cand_gear = 0; uint32_t cand_since = 0;
-float peak_rpm_in_gear = 0, peak_mph_in_gear = 0; uint32_t left_gear_ms = 0;
-// Recent RPM history so the shift RPM is the reading just before the clutch went in
-float rpm_hist[8] = {0}; float mph_hist[8] = {0}; int hist_i = 0;
-// Downshift rev-match: the last OBD reading taken before the new gear showed up is the engine
-// speed the driver had (after the blip) when the clutch came out.
-uint32_t last_obd_seen = 0;
-float prev_rpm_sample = NAN, prev_mph_sample = NAN;   // previous OBD reading
-float pre_rpm = NAN, pre_mph = NAN;                   // reading just before the new gear appeared
+GearFinder gears;
+int held_gear = 0;           // last gear that stayed in for a while
+uint32_t left_gear_ms = 0;   // last reading in that gear
+// The last 2 seconds or so of RPM readings, to find the one right before the clutch went in.
+struct RpmAt { uint32_t ms; float rpm; };
+RpmAt rpm_log[20] = {}; int rpm_log_n = 0;
 float ds_sum = 0;
 bool pull_open = false;      // a full-throttle pull is in progress (through its upshifts)
-float rpm_rate = 0;          // RPM per second while in gear (to estimate the true shift RPM between OBD readings)
-uint32_t prev_rate_ms = 0; float prev_rate_rpm = NAN;
 
 // Full-throttle torque curve learned from the G sensor: forward g divided by the gear ratio,
 // in 250 RPM steps from 2000 to 7000. Compares gears at the same road speed to find the best
@@ -72,17 +67,6 @@ float nv_expected(int g) {  // RPM per MPH in gear g (1..5)
   return GEAR_RATIOS[g - 1] * AXLE_RATIO * live.tire_revs_mile / 60.0f;
 }
 
-int match_gear(float rpm, float mph, float* err_out) {
-  if (isnan(rpm) || isnan(mph) || mph < 4 || rpm < 700) return 0;
-  float nv = rpm / mph, best_err = 1e9; int best = 0;
-  for (int g = 1; g <= 5; g++) {
-    float e = fabsf(nv / nv_expected(g) - 1.0f);
-    if (e < best_err) { best_err = e; best = g; }
-  }
-  if (err_out) *err_out = best_err;
-  return best_err < 0.07f ? best : 0;   // >7% off = clutch slipping or in
-}
-
 float fuel_level_from_sender(float v) {
   if (isnan(v) || isnan(settings.fuel_v_empty) || isnan(settings.fuel_v_full)) return NAN;
   float f = (v - settings.fuel_v_empty) / (settings.fuel_v_full - settings.fuel_v_empty);
@@ -126,6 +110,8 @@ void settings_load() {
   if (prefs.getBytesLength("tq") == sizeof(tq)) prefs.getBytes("tq", tq, sizeof(tq));
   if (prefs.getBytesLength("tqn") == sizeof(tq_n)) prefs.getBytes("tqn", tq_n, sizeof(tq_n));
   prefs.end();
+  // Older versions learned the tire size from speed readings that ran late, so a saved value can be off. Start over then.
+  if (!(settings.tire_revs_mile >= TIRE_REVS_LO && settings.tire_revs_mile <= TIRE_REVS_HI)) settings.tire_revs_mile = DEFAULT_TIRE_REVS_PER_MILE;
   live.tire_revs_mile = settings.tire_revs_mile;
   // v1 wrote the one-time oil migration while the settings were open read-only (the write never stuck): do it here.
   if (oil_mig) { prefs.begin("box", false); prefs.putFloat("oilk", settings.oil_k); prefs.putFloat("oilv0", settings.oil_v0); prefs.putUChar("oilmig", 1); prefs.end(); }
@@ -240,7 +226,40 @@ void buzzer_loop() {
 
 void calc_begin() { last_ms = millis(); }
 
+// Every new RPM and speed reading goes to the gear finder with the time it came in.
+static void gear_feed() {
+  static uint32_t rpm_seen = 0, mph_seen = 0;
+  if (live.rpm_ms != rpm_seen) {
+    rpm_seen = live.rpm_ms;
+    float nv[5]; for (int g = 1; g <= 5; g++) nv[g - 1] = nv_expected(g);
+    gears.ratios(nv);
+    gears.on_rpm(live.rpm, live.rpm_ms);
+    if (!rpm_log_n || live.rpm_ms - rpm_log[(rpm_log_n - 1) % 20].ms >= 80) rpm_log[rpm_log_n++ % 20] = {live.rpm_ms, live.rpm};
+  }
+  if (live.mph_ms != mph_seen) { mph_seen = live.mph_ms; gears.on_mph(live.mph, live.mph_ms); }
+}
+
+// Upshift RPM: with the clutch in and the throttle shut RPM drops far quicker than it can in gear. The highest reading
+// that such a drop started from, in the 1.5 s before the new gear took hold, is the last one before the clutch went in.
+// `climb` = how much further RPM got before the clutch, on average (half a reading's worth).
+static float upshift_rpm(uint32_t in_ms, float* climb) {
+  const float DROP = 700;                              // RPM per second
+  float found = NAN; *climb = 0;
+  for (int k = rpm_log_n - 1; k > 0 && k > rpm_log_n - 19; k--) {
+    const RpmAt &b = rpm_log[k % 20], &a = rpm_log[(k - 1) % 20];     // a, then b
+    if ((int32_t)(b.ms - in_ms) > 0) continue;
+    if (in_ms - a.ms > 1500) break;
+    if ((a.rpm - b.rpm) * 1000.0f / (b.ms - a.ms) > DROP && !(a.rpm <= found)) {
+      found = a.rpm;
+      float before = k > 1 && k > rpm_log_n - 18 ? rpm_log[(k - 2) % 20].rpm : NAN;
+      *climb = before < a.rpm ? (a.rpm - before) * 0.5f : 0;
+    }
+  }
+  return found;
+}
+
 void calc_loop() {
+  gear_feed();
   uint32_t now = millis();
   if (now - last_ms < 100) return;
   float dt_h = (now - last_ms) / 3.6e6f;
@@ -290,51 +309,37 @@ void calc_loop() {
   bool fuel_known = settings.fill_count > 0 || !isnan(by_sender);
 
   // ---- Gear and shifts ----
-  rpm_hist[hist_i] = isnan(live.rpm) ? 0 : live.rpm;
-  mph_hist[hist_i] = isnan(live.mph) ? 0 : live.mph;
-  hist_i = (hist_i + 1) % 8;
-
-  float err;
-  int g = engine_data ? match_gear(live.rpm, live.mph, &err) : 0;
+  bool gear_ok = engine_data && live.rpm_ms && now - live.rpm_ms < 3000 && live.mph_ms && now - live.mph_ms < 3000;
+  int g = gear_ok ? gears.gear : 0;
   live.gear = g;
+  live.gear_shown = gear_ok ? gears.shown : 0;
   {
     // Advice changes only after it has been steady for 1.5 s.
     static int eco_cand = 0; static uint32_t eco_since = 0;
-    int e = engine_data ? eco_advice(live.rpm, live.mph, live.tp_pct, g) : 0;
+    int e = engine_data ? eco_advice(live.rpm, gears.mph_now, live.tp_pct, g) : 0;
     if (e != eco_cand) { eco_cand = e; eco_since = now; }
     if (now - eco_since > 1500 || e == 0) live.eco_gear = e;
   }
 
-  // Learn the real tire size from steady 3rd/4th gear cruising.
-  if (g == 3 || g == 4) {
-    if (!isnan(live.tp_pct) && live.tp_pct > 5 && live.tp_pct < 40 && live.mph > 25) {
-      float implied = (live.rpm / live.mph) * 60.0f / (GEAR_RATIOS[g - 1] * AXLE_RATIO);
-      live.tire_revs_mile += 0.002f * (implied - live.tire_revs_mile);
-    }
+  // Learn the real tire size (about a minute to settle) from steady cruising in 3rd to 5th. The PCM's speed is late,
+  // so what the car gained since then is added back, and hard acceleration or braking doesn't count.
+  if (g >= 3 && now - gears.in_ms > 2000 && !isnan(live.tp_pct) && live.tp_pct > 5 && live.tp_pct < 40 && live.mph > 25 && fabsf(gears.accel) < 1.0f) {
+    float implied = live.rpm / (live.mph + 0.31f + 0.78f * gears.accel) * 60.0f / (GEAR_RATIOS[g - 1] * AXLE_RATIO);
+    if (implied > TIRE_REVS_LO && implied < TIRE_REVS_HI) live.tire_revs_mile += 0.002f * (implied - live.tire_revs_mile);
   }
 
-  bool new_sample = live.obd_ok_ms != last_obd_seen;
-  if (g != cand_gear) { cand_gear = g; cand_since = now; pre_rpm = prev_rpm_sample; pre_mph = prev_mph_sample; }
-  bool stable = (now - cand_since) > 300;
-
+  bool stable = g > 0 && now - gears.since_ms > (live.rpm < 1500 ? 1500u : 700u);   // a gear RPM only passes on the way to idle isn't a shift
   if (held_gear > 0 && g == held_gear) {
-    // Still in gear: remember the most recent RPM/speed for when the clutch goes in.
-    peak_rpm_in_gear = live.rpm; peak_mph_in_gear = live.mph; left_gear_ms = now;
-    if (new_sample) {
-      if (!isnan(prev_rate_rpm) && live.obd_ok_ms > prev_rate_ms) {
-        float r = (live.rpm - prev_rate_rpm) * 1000.0f / (live.obd_ok_ms - prev_rate_ms);
-        rpm_rate += 0.5f * (r - rpm_rate);
-      }
-      prev_rate_rpm = live.rpm; prev_rate_ms = live.obd_ok_ms;
-    }
-  } else {
-    prev_rate_rpm = NAN;
+    left_gear_ms = live.rpm_ms;
   }
-  if (stable && g > 0 && g != held_gear) {
+  if (stable && g != held_gear) {
+    if (gears.from_gear == held_gear) left_gear_ms = gears.out_ms;     // exact, also when it only became clear a moment later
+    float climb, up_rpm = upshift_rpm(gears.in_ms, &climb);
+    if (isnan(up_rpm)) up_rpm = gears.out_rpm;
     // Upshift = new gear is one or two higher and the clutch gap was under 2.5 s.
-    if (held_gear > 0 && g > held_gear && now - left_gear_ms < 2500 && peak_rpm_in_gear > 2000) {
+    if (held_gear > 0 && g > held_gear && (int32_t)(gears.in_ms - left_gear_ms) < 2500 && up_rpm > 2000) {
       live.shift_from = held_gear; live.shift_to = g;
-      live.shift_rpm = peak_rpm_in_gear; live.shift_mph = peak_mph_in_gear;
+      live.shift_rpm = up_rpm; live.shift_mph = up_rpm / nv_expected(held_gear);
       live.shift_ms = now; live.shift_count++;
       log_shift(true);
       // Part of a full-throttle pull? Add it to the short-shift report. The clutch went in some
@@ -342,7 +347,7 @@ void calc_loop() {
       if (pull_open && live.ps_n < 4) {
         int k = live.ps_n++;
         live.ps_from[k] = held_gear;
-        live.ps_rpm[k] = min(REV_LIMIT, peak_rpm_in_gear + max(0.0f, rpm_rate) * 0.15f);
+        live.ps_rpm[k] = min(REV_LIMIT, up_rpm + climb);
         live.ps_target[k] = shift_target(held_gear);
         if (live.ps_rpm[k] < live.ps_target[k] - SHORT_SHIFT_MARGIN) live.ps_short++;
       }
@@ -350,11 +355,13 @@ void calc_loop() {
     // Downshift = new gear lower, clutch gap under 3 s, car still rolling.
     // Score: 100 when the RPM just before engagement was right on what the lower gear needs,
     // dropping to 0 at 30% off. Positive error = over-revved, negative = under (the car lurches).
+    // Under 1500 RPM isn't a rev match: it's the engine idling while the car rolls down past a lower gear's speed.
     // With the clutch switch, use the engine and road speed at the moment the pedal came up instead.
+    float pre_rpm = gears.pre_rpm, pre_mph = gears.pre_mph;   // the last reading before this gear took hold
     if (live.clutch_ok && live.clutch_up_ms && now - live.clutch_up_ms < 1500 && !isnan(live.clutch_up_rpm) && !isnan(live.clutch_up_mph)) {
       pre_rpm = live.clutch_up_rpm; pre_mph = live.clutch_up_mph;
     }
-    if (held_gear > 0 && g < held_gear && now - left_gear_ms < 3000 && !isnan(pre_mph) && pre_mph > 8 && !isnan(pre_rpm)) {
+    if (held_gear > 0 && g < held_gear && (int32_t)(gears.in_ms - left_gear_ms) < 3000 && !isnan(pre_mph) && pre_mph > 8 && !isnan(pre_rpm) && pre_rpm > 1500) {
       float target = pre_mph * nv_expected(g);
       float err = (pre_rpm - target) / target;
       live.ds_from = held_gear; live.ds_to = g; live.ds_rpm = pre_rpm; live.ds_target = target;
@@ -365,7 +372,6 @@ void calc_loop() {
     held_gear = g;
   }
   if (g == 0 && now - left_gear_ms > 3000) held_gear = 0;  // sat in neutral
-  if (new_sample) { last_obd_seen = live.obd_ok_ms; prev_rpm_sample = live.rpm; prev_mph_sample = live.mph; }
 
   // ---- Safety alerts ----
   uint16_t a = 0;
