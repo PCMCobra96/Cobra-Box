@@ -136,3 +136,38 @@ drive log isn't available. PCM readings still work". Everything that isn't a log
 - Needs a card: drive logs, Start log files, the shift / run / pull / fill-up lists, QuarterHorse logs. Mileage, MPG and
   calibration don't (they are kept in the ESP32).
 - `test/sim/run.sh` also starts the logger with no card in, and with a card that keeps cutting out.
+
+## v2.7 (Dec 22): the right gear, from RPM and speed
+
+Includes everything in v2.6. The gear on the phone was N or late much of the time in 1st and 2nd, in hard pulls and after
+shifts. Cause: the PCM smooths its speed, so it runs about 3/4 of a second behind RPM, and the box divided one by the other.
+
+- `gear.cpp` now follows the car's real speed for each gear at the same time, puts it through the PCM's delay, and picks the
+  gear that fits both readings. No clutch or gear switch needed.
+- The gear stays up during a shift instead of dropping to N. Rolling to a stop out of gear shows N within about 1 to 2 s
+  instead of counting down 3-2-1. Pulling away shows 1 while the clutch still slips.
+- Shift lists: v2.6 caught 72 of 249 upshifts in the logs and made up 173 shifts, most of them downshifts from coasting. v2.7
+  catches 230 and makes up 25. Downshifts only count when RPM is over 1,500 at the match, so it lists 7 of 26 (v2.6: 12). Shift RPM is typically 50 low instead of 200. At 9 RPM readings a second a rev-match score is still rough.
+- Tire size starts at 805 revs per mile (measured), is learned only from steady cruising and can't wander more than 5%.
+- The gear column in the drive logs is the gear engaged at that moment (0 with the clutch in); the phone gets the held one.
+
+Checked with 16 recorded drives (2.3 hours) cut down to the box's reading rate, against gears worked out from the full
+recordings with the delay taken out (there is no gear sensor, and about 15% of the time that was too unclear to score):
+in gear, the display was right 97% of the time, v2.6 64%. At only 1 reading a second it is right 78%, v2.6 56%: too few
+readings can't be fixed here. The settings were picked on the same drives, so expect a little less on new ones.
+`test/sim/run.sh` runs a made-up drive through the real code; `gsim <file>...` runs recorded ones. Not run on the car yet.
+
+## v2.8 (Dec 31): never run ahead of the phone
+
+On a drive the app started showing old readings after about 10 minutes, and still did after a restart of the car. The box sends about
+35 messages a second. Before page v49 the page redrew itself for every one of them; once a phone can't keep up (heat is the likely
+reason), the messages wait in line inside the phone and the readings fall further and further behind. Not proven on the real phone.
+
+- Page v49 reads every message but draws only the newest of each kind, less often when drawing is slow. The sideways cluster draws its
+  fixed parts once instead of 30 times a second. It measures how far behind it is, shows it at the top ("3 s behind") and in the ⚠ list.
+- G frames carry a number (`"s"`), and page v49 answers `hi <number>` about 4 times a second. With more than 12 unread (0.6 s) the box
+  waits. If the answers stop it sends 2 a second, so it can't get stuck. Pages before v49 only say `hi` and work as before.
+- With firmware before 2.8, page v49 stops saying `hi` for a few seconds when it is over 2 s behind; the box then slows down by itself.
+- Frame A has `"t"`, milliseconds since start. `status` shows how long the box has waited for the phone.
+
+Test: `node test/slow-phone/slow.js . 28 1 40 20` (needs Playwright): a browser that needs 40 ms per message.

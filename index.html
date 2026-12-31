@@ -601,12 +601,12 @@ button.badf{box-shadow:0 0 0 3px #ff4d4d !important;transition:box-shadow .2s}
 </div>
 <div id="sl"><i id="slL"></i><i id="slR"></i></div><div id="slFlash"></div>
 
-<script src="analyzer.js?v=48"></script>
-<script src="pullrec.js?v=48"></script>
+<script src="analyzer.js?v=49"></script>
+<script src="pullrec.js?v=49"></script>
 <script>
 // Self-update: a plain refresh is enough. version.json is fetched fresh (never cached); if it names a
 // newer version than this copy, the page reloads itself at ?v=<new>, which the phone has never cached.
-const APP_V=48;
+const APP_V=49;
 (function(){
   try{
     const q=new URLSearchParams(location.search), seen=+q.get('v')||0;
@@ -719,6 +719,10 @@ async function keepLinked(loud,maxTries=40){
   } finally { linking=false; }
 }
 let hiT=0;
+// After a reconnect the browser may hand out new objects for the same box. Once a newer one delivers, older ones are ignored,
+// so nothing is handled twice.
+let linkNo=0; const newest={};
+const isNew=(k,n)=>{ if(n<(newest[k]||0)) return false; newest[k]=n; return true; };
 const hooked=new WeakSet();
 function hook(ch,fn){ if(hooked.has(ch)) return; hooked.add(ch); ch.addEventListener('characteristicvaluechanged',fn); }
 async function link(){
@@ -726,15 +730,16 @@ async function link(){
   const s=await within(srv.getPrimaryService(SVC),5000,'Finding the box service');
   const ch=[]; for(const n of [2,1,3,4]) ch.push(await within(s.getCharacteristic(U(n)),4000,'Reading the box'));
   const [cc,live,evt,fch]=ch;
+  ackOn=false; lagReset(); const nth=++linkNo;
   liveSt.n=0; liveSt.bad=0; liveSt.err=''; liveSt.ch=live;
-  hook(live,e=>{ if(liveSt.poll){ clearInterval(liveSt.poll); liveSt.poll=0; connLog('notifications started, direct reading stopped'); } onLiveRaw(e.target.value); });
-  hook(evt,e=>onEvt(new TextDecoder().decode(e.target.value)));
-  hook(fch,e=>onChunk(e.target.value));
+  hook(live,e=>{ if(!isNew('live',nth)) return; if(liveSt.poll){ clearInterval(liveSt.poll); liveSt.poll=0; connLog('notifications started, direct reading stopped'); } onLiveRaw(e.target.value); });
+  hook(evt,e=>isNew('evt',nth)&&onEvt(new TextDecoder().decode(e.target.value)));
+  hook(fch,e=>isNew('file',nth)&&onChunk(e.target.value));
   // One at a time: iOS refuses overlapping descriptor writes. LIVE first so data flows as soon as possible.
   await within(live.startNotifications(),6000,'Pairing'); await within(evt.startNotifications(),4000,'Box messages'); await within(fch.startNotifications(),4000,'Log download channel');
   cCmd=cc; timeSent=false; writing=Promise.resolve(); linkedAt=Date.now(); connLog('connected (try '+(linkTries+1)+')');
   // Tell the box a page is reading, now and every 2 s: it only sends full-speed data to a page that says hi.
-  cmd('hi'); clearInterval(hiT); hiT=setInterval(()=>{ if(cCmd) cmd('hi'); else clearInterval(hiT); },2000);
+  hiBusy=false; hi(); clearInterval(hiT); hiT=setInterval(()=>{ if(cCmd) hi(); else clearInterval(hiT); },2000);
   document.body.classList.add('on'); $('connTxt').textContent='Connected';
   // If no live data shows up within 3 s, say so and fall back to reading the value directly.
   clearTimeout(liveSt.t); liveSt.t=setTimeout(liveCheck,3000);
@@ -753,7 +758,7 @@ autoLink();
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&!cCmd) autoLink(); });
 const liveSt={n:0,bad:0,err:'',ch:null,t:0,poll:0};
 // Debug: show how many live messages arrived right in the status pill (page v4).
-setInterval(()=>{ if(cCmd&&document.body.classList.contains('on')) $('connTxt').textContent='Connected'+(liveSt.n&&lastA.oh!=null?' · PCM '+lastA.oh+'/s':' · '+liveSt.n)+(lastA.qh===2?' · QH log':lastA.qh===1?' · QH':'')+(liveSt.poll?' · rd':''); },1000);
+setInterval(()=>{ if(cCmd&&document.body.classList.contains('on')) $('connTxt').textContent='Connected'+(lagSt.s>1.5?' · '+lagSt.s.toFixed(0)+' s behind':liveSt.n&&lastA.oh!=null?' · PCM '+lastA.oh+'/s':' · '+liveSt.n)+(lastA.qh===2?' · QH log':lastA.qh===1?' · QH':'')+(liveSt.poll?' · rd':''); },1000);
 // PCM readings at 5 a second or less for 10 s with the engine running: ask the box for its status by itself (at most every
 // 2 minutes) and put it in the ⚠ list, so there is nothing to tap while driving. Few messages too = the box itself is held up.
 const slowSt={s:0,at:0,asked:0,rate:0,hist:[]};
@@ -789,20 +794,21 @@ function saveNum(id,c,lo,hi,whole){ const t=String(val(id)).trim(), v=Number(t);
 function saveWb(){ const a=Number(String(val('wbs')).trim()), b=Number(String(val('wbo')).trim());
   if(!String(val('wbs')).trim()||!String(val('wbo')).trim()||!isFinite(a)||!isFinite(b)||a<=0||a>1){ toast('Type both numbers, like 0.1621 and 0.499'); return; } cmd('wb '+a+' '+b); }
 function oilCal(){ const p=parseFloat(val('oilIn')); if(!(p>=0&&p<=150)){ toast('Type what the oil gauge reads, like 45'); return; } cmd('oil cal '+p); }
+let kaAt=-1e9;
 function cmd(t,auto){
   if(!cCmd){toast('Not connected: tap Connect at the top first'); if(tapBtn&&performance.now()-tapAt<1500){ ackBtn=tapBtn; btnDone(false); } return Promise.resolve()}
   const b=new TextEncoder().encode(t);
   // Music buttons skip the line and don't wait for the box to answer: the box presses the key as soon as it hears it.
   if(t.startsWith('media ')&&cCmd.writeValueWithoutResponse){ cCmd.writeValueWithoutResponse(b).catch(()=>cCmd&&cCmd.writeValue(b).catch(e=>err('Send failed: '+errTxt(e)))); return Promise.resolve(); }
   // Buttons say what happened: the box answers every button command, so no answer in 3 s is shown too.
-  const quiet=auto||/^(hi$|time|loc|win |list$|fills$|get |allstop)/.test(t);
+  const quiet=auto||/^(hi( |$)|time|loc|win |list$|fills$|get |allstop)/.test(t);
   if(!quiet){ toast('Sending: '+t); clearTimeout(ackT);
     btnDone(null); if(tapBtn&&performance.now()-tapAt<1500){ ackBtn=tapBtn; ackBtn.classList.add('busy'); }
     ackT=setTimeout(()=>{ toast('The box did not answer "'+t+'"'); connLog('no answer to "'+t+'"'); btnDone(false); },3000); }
   // One write at a time, but a write that never finishes can't hold up the rest.
   // With-response write: iOS can silently drop a without-response write, so button commands always ask for
   // the box's confirmation at the Bluetooth level.
-  writing=writing.then(()=>within(cCmd.writeValueWithResponse?cCmd.writeValueWithResponse(b):cCmd.writeValue(b),3000,'Sending')).catch(e=>{ if(t==='hi'){ connLog('keepalive failed: '+errTxt(e)); return; } clearTimeout(ackT); btnDone(false); toast('Could not send "'+t+'": '+errTxt(e)); connLog('send failed "'+t+'": '+errTxt(e)); err('Send failed: '+errTxt(e)); });
+  writing=writing.then(()=>within(cCmd.writeValueWithResponse?cCmd.writeValueWithResponse(b):cCmd.writeValue(b),3000,'Sending')).catch(e=>{ if(/^hi/.test(t)){ if(performance.now()-kaAt>10000){ kaAt=performance.now(); connLog('keepalive failed: '+errTxt(e)); } return; } clearTimeout(ackT); btnDone(false); toast('Could not send "'+t+'": '+errTxt(e)); connLog('send failed "'+t+'": '+errTxt(e)); err('Send failed: '+errTxt(e)); });
   return writing;
 }
 
@@ -825,23 +831,70 @@ const SLOW_A=['oh','om','qh','qn','as','ka','kc','od','os','of']; let slowA={};
 const SLOW_G=['i','am','bm','lm','gs','gm','cl','rg','ts']; let slowG={i:2};
 function onLivePiece(t){ if(t[0]==='{') liveBuf=t; else if(liveBuf) liveBuf+=t; else return;
   if(liveBuf.endsWith('}')){ const s=liveBuf; liveBuf=''; onLive(s); } else if(liveBuf.length>2000) liveBuf=''; }
+// Receiving and drawing are separate. Every frame is read the moment it arrives (cheap), but only the newest one of each
+// kind is put on the screen, at most 20 times a second for G and 10 for the rest. When the phone gets hot and slows down it
+// draws less often. Before v49 every frame redrew the page, so a slow phone fell further and further behind the box.
+const pend={}; let pendN=0, flushT=0, fastAt=0, restAt=0, drawMs=0;
+function queueFrame(d){
+  const p=pend[d.f]; if(p&&p.gp!==undefined&&d.gp===undefined) d=Object.assign({},p,d);   // G's once-a-second fields must not be lost
+  pend[d.f]=d; pendN++;
+  if(!flushT) flushT=setTimeout(flushFrames,Math.max(0,fastAt-performance.now()));
+}
+function flushFrames(){
+  flushT=0; const t=performance.now(), rest=t>=restAt;
+  for(const f of rest?['A','G','B','C','D','E','F']:['G']){ const d=pend[f]; if(!d) continue; delete pend[f]; try{ applyFrame(d); }catch(e){ liveSt.bad++; liveSt.err=errTxt(e); } }
+  const now=performance.now(), cost=now-t; drawMs+=0.1*(cost-drawMs);
+  // Leave the phone at least four times as long as the drawing took, for receiving.
+  fastAt=now+Math.max(45,cost*4); if(rest) restAt=now+Math.max(90,cost*4);
+  if(Object.keys(pend).length) flushT=setTimeout(flushFrames,fastAt-now);
+}
+/* How far behind the box the page is. The box says how long it has been on ("t" ms from firmware 2.8, "up" s before that) once
+   a second; the smallest difference to the phone's clock is "no delay", anything above it is delay. */
+const lagSt={min:null,up:0,s:0,max:0,at:0,told:0,pause:0,h:[]};
+function lagReset(){ lagSt.min=null; lagSt.s=0; lagSt.pause=0; }
+function lagFeed(d){
+  const up=d.t!=null?d.t/1000:d.up; if(up==null) return;
+  const off=performance.now()/1000-up; if(up<lagSt.up) lagReset(); lagSt.up=up;
+  if(lagSt.min==null||off<lagSt.min) lagSt.min=off;
+  lagSt.s=Math.max(0,off-lagSt.min-(d.t!=null?0:1)); lagSt.at=performance.now();   // "up" is whole seconds: up to 1 s is rounding
+  if(lagSt.s>2) lagHigh();
+}
+function lagHigh(){
+  const now=performance.now(); lagSt.max=Math.max(lagSt.max,lagSt.s);
+  if(!lagSt.told||now-lagSt.told>120000){ lagSt.told=now;
+    err('The phone fell '+lagSt.s.toFixed(0)+' s behind the box and is catching up ('+[...document.querySelectorAll('nav button')].filter(b=>b.classList.contains('sel')).map(b=>b.dataset.tab).join('')+(document.body.classList.contains('clview')?' sideways':'')+' screen, drawing '+drawMs.toFixed(0)+' ms, cluster '+clCost.toFixed(0)+' ms, up to '+lagSt.max.toFixed(0)+' s so far). If the phone is hot, give it some air.'); }
+  // Firmware before 2.8 sends at full speed for as long as the page says hi. Stop saying it until the backlog is gone.
+  if(!ackOn&&!lagSt.pause&&now-(lagSt.last||-1e9)>30000){ lagSt.pause=lagSt.last=now; lagSt.h=[]; connLog('phone '+lagSt.s.toFixed(1)+' s behind, asked the box to slow down'); }
+}
+// Runs every second while paused: messages down to the box's idle rate = nothing left in line.
+setInterval(()=>{ if(!lagSt.pause) return; const h=lagSt.h, now=performance.now(); h.push(liveSt.n); if(h.length>3) h.shift();
+  if((now-lagSt.pause>8000&&h.length===3&&h[2]-h[0]<16)||now-lagSt.pause>25000){ lagSt.pause=0; lagSt.s=0; hi(); } },1000);
+// Firmware 2.8 numbers its G frames ("s"). The page answers with the last number it has read, and the box never runs more than
+// 0.6 s ahead of that, so a slow phone gets fewer readings instead of old ones.
+let ackOn=false, ackS=0, ackAt=0, hiBusy=false;
+function hi(){ if(!cCmd||hiBusy||lagSt.pause) return; hiBusy=true; ackAt=performance.now(); cmd(ackOn?'hi '+ackS:'hi',true).finally(()=>{ hiBusy=false; }); }
 function onLive(txt){
   let d; try{d=JSON.parse(txt)}catch{return}
   // The box sends A's slow status fields (PCM rate, knock, oil input setting...) once a second: fill them in from the last full one.
-  if(d.f==='A'){ if(d.oh!==undefined){ SLOW_A.forEach(k=>slowA[k]=d[k]); boxUp(d); } else d=Object.assign({},slowA,d); }
-  if(d.f==='G'){ if(d.gp!==undefined) SLOW_G.forEach(k=>slowG[k]=d[k]); else d=Object.assign({},slowG,d); }
+  if(d.f==='A'){ if(d.oh!==undefined){ SLOW_A.forEach(k=>slowA[k]=d[k]); boxUp(d); lagFeed(d); } else d=Object.assign({},slowA,d); }
+  if(d.f==='G'){ if(d.s!=null){ ackOn=true; ackS=d.s; if(performance.now()-ackAt>=250) hi(); }
+    if(d.gp!==undefined) SLOW_G.forEach(k=>slowG[k]=d[k]); else d=Object.assign({},slowG,d); }
   // Oil: the box's oil input has no voltage divider fitted, but box firmware before "od" assumed one and
   // doubled the volts (30 psi read as ~70). Undo that here until the box reports its own setting.
   if(d.f==='A'&&d.oil!=null&&d.od==null) d.oil=Math.max(0,d.oil/2-6.25);
-  try{clFeed(d)}catch(e){}
   try{ if(d.f==='G'||(d.f==='A'&&d.obd!==0)) pullRec.feed(d,performance.now()/1000); }catch(e){}
+  queueFrame(d);
+}
+let gAt=-1e9;   // last G frame with RPM and speed in it: A's copies of them are then not needed for the glide
+function applyFrame(d){
+  try{clFeed(d)}catch(e){}
   if(d.f==='A'&&d.od!=null){ $('od1').classList.toggle('lit',d.od<1.5); $('od2').classList.toggle('lit',d.od>=1.5); $('osOn').classList.toggle('lit',d.os===1); $('osOff').classList.toggle('lit',d.os===0);  }
   if(d.f==='A'){
     // The box has no clock: send the time once per connection (firmware that reports "oh" understands it),
     // so QuarterHorse logs get the same names as the laptop's.
     if(!timeSent&&d.oh!=null){ timeSent=true; cmd('time '+Math.floor(Date.now()/1000)+' '+(-new Date().getTimezoneOffset())); }
     lastMph=d.mph; carState.mph=d.mph||0; lastA=d; carState.rpm=d.rpm||0; slGear=d.g||0; slFeed(d.rpm);
-    glFeed('rpm',d.rpm); glFeed('mph',d.mph);
+    if(performance.now()-gAt>400){ glFeed('rpm',d.rpm); glFeed('mph',d.mph); }
     onKnock(d);
     $('gear').textContent=d.g||'N';
     // Gear for best MPG: green "▲ 5" to shift up, amber "▼ 3" when lugging
@@ -876,7 +929,7 @@ function onLive(txt){
     }
   }else if(d.f==='G'){ onG(d);
     // G comes 10 times a second: use its RPM (r) and MPH (m) so the big numbers move smoothly.
-    if(d.r!=null){ glFeed('rpm',d.r); carState.rpm=d.r; }
+    if(d.r!=null){ gAt=performance.now(); glFeed('rpm',d.r); carState.rpm=d.r; }
     if(d.m!=null){ glFeed('mph',d.m); lastMph=d.m; carState.mph=d.m; CL.mph=d.m; } }
   else if(d.f==='C'){ onRun(d); }
   else if(d.f==='D'){
@@ -1043,9 +1096,11 @@ function clFeed(d){
   else if(d.f==='B'){ CL.gal=d.gal; CL.mpg=d.mpg; CL.trip=d.trip; CL.tmi=d.mi; CL.vb=d.vb; }
   else if(d.f==='D'){ CL.al=d.al||0; if(d.ic!=null){ CL.ic=d.ic; CL.ip=d.ip; } }
 }
+const clDprNow=()=>Math.min(2,devicePixelRatio||1);
+let clUnder=null, clOver=null, clKey='', clCost=0;
 let clG=null, clW=0, clH=0, clDpr=1, clL={};
 function clSize(){
-  const cv=$('clCv'); clDpr=Math.min(3,devicePixelRatio||1); clW=cv.clientWidth; clH=cv.clientHeight;
+  const cv=$('clCv'); clDpr=clDprNow(); clUnder=null; clKey=''; clW=cv.clientWidth; clH=cv.clientHeight;
   cv.width=Math.round(clW*clDpr); cv.height=Math.round(clH*clDpr); clG=cv.getContext('2d');
   // Layout after the '03-'04 Cobra cluster: speedo and tach side by side in the middle, temp + fuel on the
   // left, air/fuel (where the boost gauge sits) + oil on the right, staggered, and the warning-lamp bar below.
@@ -1081,15 +1136,16 @@ function clCap(c,x,y,r){
   c.shadowColor='rgba(0,0,0,.45)'; c.shadowBlur=r*0.35; c.shadowOffsetY=r*0.12;
   c.fillStyle=gr; c.beginPath(); c.arc(x,y,r,0,7); c.fill(); c.shadowBlur=0; c.shadowOffsetY=0;
 }
-function clNeedle(c,x,y,r,a,len,capR){
+function clNeedle(c,x,y,r,a,len){
   c.save(); c.translate(x,y); c.rotate(a);
-  c.shadowColor='rgba(0,0,0,.3)'; c.shadowBlur=r*0.02; c.shadowOffsetX=r*0.01; c.shadowOffsetY=r*0.015;
+  c.shadowColor='rgba(0,0,0,.3)'; c.shadowOffsetX=r*0.01; c.shadowOffsetY=r*0.015;
   c.fillStyle=SONIC; c.beginPath(); c.moveTo(0,-r*0.03); c.lineTo(r*len,-r*0.006); c.lineTo(r*len,r*0.006); c.lineTo(0,r*0.03); c.closePath(); c.fill();
-  c.restore(); clCap(c,x,y,r*(capR||0.17));
+  c.restore();
 }
 // Big gauge: 0 at about 7:30, top of scale at about 4:30.
 const A0=Math.PI*0.72, SW=Math.PI*1.56;
-function clBig(c,x,y,r,lo,max,major,minor,lbl,val,redFrom){
+const clBigA=(v,lo,max)=>A0+SW*(Math.max(lo,Math.min(max*1.02,v))-lo)/(max-lo);
+function clBig(c,x,y,r,lo,max,major,minor,lbl,redFrom){
   clFace(c,x,y,r);
   for(let v=lo;v<=max+1e-6;v+=minor){ const a=A0+SW*(v-lo)/(max-lo), M=Math.abs(v/major-Math.round(v/major))<1e-6, red=redFrom!=null&&v>=redFrom-1e-6;
     c.strokeStyle=red?CRED:'#111'; c.lineWidth=red?r*0.05:(M?r*0.024:r*0.012);
@@ -1097,7 +1153,6 @@ function clBig(c,x,y,r,lo,max,major,minor,lbl,val,redFrom){
     c.beginPath(); c.moveTo(x+Math.cos(a)*r0,y+Math.sin(a)*r0); c.lineTo(x+Math.cos(a)*r1,y+Math.sin(a)*r1); c.stroke(); }
   c.fillStyle='#111'; c.textAlign='center'; c.textBaseline='middle'; c.font=`${ITAL} ${Math.round(r*0.17)}px ${NUMF}`;
   for(let v=lo;v<=max+1e-6;v+=major){ const a=A0+SW*(v-lo)/(max-lo); c.fillText(String(lbl(v)),x+Math.cos(a)*r*0.66,y+Math.sin(a)*r*0.66); }
-  return A0+SW*(Math.max(lo,Math.min(max*1.02,val))-lo)/(max-lo);
 }
 function clLcd(c,x,y,w,h,txt){
   c.fillStyle='#120f0c'; c.beginPath(); c.roundRect(x-w/2,y-h/2,w,h,h*0.08); c.fill();
@@ -1112,7 +1167,8 @@ function clSvt(c,x,y,R){
   c.fillStyle=gr; c.fillText('SVT',x,y); c.restore();
 }
 // Small gauge: needle pivots at the centre and sweeps the top ~110 degrees, red marks at the bad end.
-function clSmall(c,x,y,r,lo,hi,val,lblLo,lblHi,icon,redLo,redHi){
+const clSmallA=(v,lo,hi)=>-Math.PI/2-1.0+2.0*((v==null?lo:Math.max(lo,Math.min(hi,v)))-lo)/(hi-lo);
+function clSmall(c,x,y,r,lo,hi,lblLo,lblHi,icon,redLo,redHi){
   clFace(c,x,y,r);
   const a0=-Math.PI/2-1.0, a1=-Math.PI/2+1.0, A=v=>a0+(a1-a0)*(v-lo)/(hi-lo);
   for(let i=0;i<=4;i++){ const v=lo+(hi-lo)*i/4, red=(redLo!=null&&v<=redLo+1e-6)||(redHi!=null&&v>=redHi-1e-6), a=A(v);
@@ -1121,60 +1177,70 @@ function clSmall(c,x,y,r,lo,hi,val,lblLo,lblHi,icon,redLo,redHi){
   c.fillStyle='#111'; c.textAlign='center'; c.textBaseline='middle'; c.font=`${ITAL} ${Math.round(r*0.26)}px ${NUMF}`;
   c.fillText(lblLo,x+Math.cos(a0)*r*0.5,y+Math.sin(a0)*r*0.5+r*0.06); c.fillText(lblHi,x+Math.cos(a1)*r*0.5,y+Math.sin(a1)*r*0.5+r*0.06);
   c.font=`600 ${Math.round(r*0.15)}px ${NUMF}`; c.fillText(icon,x,y+r*0.5);
-  const v=val==null?lo:Math.max(lo,Math.min(hi,val));
-  clNeedle(c,x,y,r,A(v),0.88,0.24); clGlass(c,x,y,r);
 }
 // Warning lamps in the bar under the gauges.
 const LAMPS=[[2,'OIL','#ff2a2a'],[4|16,'TEMP','#ff2a2a'],[1|32|64,'LEAN','#ff2a2a'],[1024,'FUEL PSI','#ff2a2a'],[2048,'IMRC','#ffb000'],[8192,'MISFIRE','#ffb000'],[256,'LOW FUEL','#ffb000'],[4096,'OIL CHG','#ffb000'],[8,'CHARGE','#ff2a2a'],[512,'WB','#ffb000']];
+const SMALL={ect:[100,260,'C','H','TEMP',null,230],fuel:[0,15.4,'E','F','FUEL',0,null],afr:[0.7,1.2,'.70','1.2','LAMBDA',null,1.09],oil:[0,80,'L','H','OIL',0,null]};
+// Everything that never moves is drawn once per screen size: faces, ticks and lettering under the needles, hubs and glass over them.
+function clLayers(){
+  const mk=()=>{ const e=document.createElement('canvas'); e.width=clG.canvas.width; e.height=clG.canvas.height; const c=e.getContext('2d'); c.setTransform(clDpr,0,0,clDpr,0,0); return [e,c]; };
+  const L=clL, R=L.R, sm=L.sr; let c;
+  [clUnder,c]=mk();
+  // black housing with a slight lens sheen across the top
+  c.fillStyle='#060606'; c.fillRect(0,0,clW,clH);
+  const gr=c.createLinearGradient(0,0,0,clH*0.5); gr.addColorStop(0,'rgba(255,255,255,.07)'); gr.addColorStop(1,'rgba(255,255,255,0)');
+  c.fillStyle=gr; c.beginPath(); c.ellipse(clW/2,clH*0.05,clW*0.55,clH*0.3,0,0,7); c.fill();
+  // small gauges first (the big ones overlap them, like the real cluster)
+  for(const s of L.small) clSmall(c,s.x,s.y,sm,...SMALL[s.k]);
+  // speedo (left): 10-160 mph with a small km/h scale inside
+  clBig(c,L.tx,L.cy,R,0,160,20,10,v=>v===0?'':v,null);
+  c.fillStyle='#111'; c.font=`${ITAL} ${Math.round(R*0.06)}px ${NUMF}`; for(let k2=40;k2<=220;k2+=60){ const a=A0+SW*(k2/1.609)/160; c.fillText(String(k2),L.tx+Math.cos(a)*R*0.45,L.cy+Math.sin(a)*R*0.45); }
+  c.font=`${ITAL} ${Math.round(R*0.075)}px ${NUMF}`; c.fillText('MPH',L.tx-R*0.17,L.cy+R*0.3); c.fillText('km/h',L.tx+R*0.17,L.cy+R*0.3);
+  // tach (right): 0-8, red marks from 6,500
+  clBig(c,L.sx,L.cy,R,0,8000,1000,500,v=>v/1000,6500);
+  clSvt(c,L.sx,L.cy-R*0.3,R);
+  c.fillStyle='#777'; c.font=`600 ${Math.round(R*0.05)}px ${NUMF}`; c.textAlign='center'; c.textBaseline='middle'; c.fillText('HOLD: TRIP RESET',L.sx+R*0.86,L.cy+R*0.86+R*0.17);
+  c.fillStyle='#111'; c.font=`${ITAL} ${Math.round(R*0.075)}px ${NUMF}`; c.fillText('RPM x 1000',L.sx,L.cy+R*0.3);
+  [clOver,c]=mk();
+  for(const s of L.small){ clCap(c,s.x,s.y,sm*0.24); clGlass(c,s.x,s.y,sm); }
+  for(const x of [L.tx,L.sx]){ clCap(c,x,L.cy,R*0.17); clGlass(c,x,L.cy,R); }
+}
 let clLast=0;
 function clDraw(now){
   requestAnimationFrame(clDraw);
-  if(document.hidden||!document.body.classList.contains('clview')||now-clLast<32) return;   // 30 frames a second is plenty
+  // 30 frames a second is plenty, fewer when one takes the phone long to draw (receiving comes first)
+  if(document.hidden||!document.body.classList.contains('clview')||now-clLast<Math.max(32,clCost*4)) return;
   clLast=now;
   // Re-measure whenever the on-screen size differs from the last layout (Bluefy can report the old,
   // portrait size during the rotation, which stretched the whole cluster).
-  { const cv=$('clCv'); if(!clG||cv.clientWidth!==clW||cv.clientHeight!==clH||Math.min(3,devicePixelRatio||1)!==clDpr) clSize(); }
+  { const cv=$('clCv'); if(!clG||cv.clientWidth!==clW||cv.clientHeight!==clH||clDprNow()!==clDpr) clSize(); }
   if(!clG||!clW||!clH) return;
-  const c=clG, L=clL, R=L.R; c.setTransform(clDpr,0,0,clDpr,0,0);
-  // black housing with a slight lens sheen across the top
-  c.fillStyle='#060606'; c.fillRect(0,0,clW,clH);
-  let gr=c.createLinearGradient(0,0,0,clH*0.5); gr.addColorStop(0,'rgba(255,255,255,.07)'); gr.addColorStop(1,'rgba(255,255,255,0)');
-  c.fillStyle=gr; c.beginPath(); c.ellipse(clW/2,clH*0.05,clW*0.55,clH*0.3,0,0,7); c.fill();
   const k=0.25; CL.rpmS+=k*(slEst-CL.rpmS); CL.mphS+=k*((CL.mph||0)-CL.mphS);
   CL.oilS+=k*((CL.oil??0)-CL.oilS); CL.ectS+=k*((CL.ect??100)-CL.ectS); CL.afrS+=k*((CL.afr??1)-CL.afrS); CL.galS+=k*((CL.gal??0)-CL.galS);
-  // small gauges first (the big ones overlap them, like the real cluster)
-  const sm=L.sr;
-  for(const s of L.small){
-    if(s.k==='ect') clSmall(c,s.x,s.y,sm,100,260,CL.ect==null?null:CL.ectS,'C','H','TEMP',null,230);
-    if(s.k==='fuel') clSmall(c,s.x,s.y,sm,0,15.4,CL.gal==null?null:CL.galS,'E','F','FUEL',0,null);
-    if(s.k==='afr') clSmall(c,s.x,s.y,sm,0.7,1.2,CL.afr==null?null:CL.afrS,'.70','1.2','LAMBDA',null,1.09);
-    if(s.k==='oil') clSmall(c,s.x,s.y,sm,0,80,CL.oil==null?null:CL.oilS,'L','H','OIL',0,null);
-  }
+  // Nothing visible changed: leave the picture as it is.
+  const lastDs=DSH[DSH.length-1], moving=slP>=1||(lastDs&&performance.now()-lastDs.t<2100);
+  const key=[CL.rpmS/8|0,CL.mphS*5|0,CL.oilS*4|0,CL.ectS*2|0,CL.afrS*400|0,CL.galS*20|0,Math.round(slP*8),CL.mph,CL.oil,CL.ect,CL.afr,CL.gal,CL.tmi,CL.trip,CL.vb,CL.g,CL.eg,CL.al,CL.ic,CL.ip,ODO.odo,ODO.ol,lastDs&&lastDs.t].join();
+  if(key===clKey&&!moving) return; clKey=key;
+  const t0=performance.now();
+  if(!clUnder) clLayers();
+  const c=clG, L=clL, R=L.R, sm=L.sr;
+  c.setTransform(1,0,0,1,0,0); c.drawImage(clUnder,0,0); c.setTransform(clDpr,0,0,clDpr,0,0);
+  for(const s of L.small){ const S=SMALL[s.k], raw=s.k==='fuel'?CL.gal:CL[s.k], v=raw==null?null:s.k==='fuel'?CL.galS:CL[s.k+'S']; clNeedle(c,s.x,s.y,sm,clSmallA(v,S[0],S[1]),0.88); }
   // the actual numbers under the side gauges
   c.fillStyle='#d8d8d8'; c.font=`600 ${Math.round(sm*0.34)}px ui-monospace,Menlo,monospace`; c.textAlign='center'; c.textBaseline='middle';
   const rd={ect:CL.ect==null?'--':Math.round(CL.ect)+'°F',fuel:CL.gal==null?'--':CL.gal.toFixed(1)+' gal',afr:CL.afr==null?'--':CL.afr.toFixed(2),oil:CL.oil==null?'--':Math.round(CL.oil)+' psi'};
   for(const s of L.small) c.fillText(rd[s.k],s.x,s.y+sm*1.3);
-  // speedo (left): 10-160 mph with a small km/h scale inside
-  const sa=clBig(c,L.tx,L.cy,R,0,160,20,10,v=>v===0?'':v,CL.mphS,null);
-  c.fillStyle='#111'; c.font=`${ITAL} ${Math.round(R*0.075)}px ${NUMF}`;
-  c.font=`${ITAL} ${Math.round(R*0.06)}px ${NUMF}`; for(let k2=40;k2<=220;k2+=60){ const a=A0+SW*(k2/1.609)/160; c.fillText(String(k2),L.tx+Math.cos(a)*R*0.45,L.cy+Math.sin(a)*R*0.45); }
-  c.font=`${ITAL} ${Math.round(R*0.075)}px ${NUMF}`; c.fillText('MPH',L.tx-R*0.17,L.cy+R*0.3); c.fillText('km/h',L.tx+R*0.17,L.cy+R*0.3);
-  c.font=`600 ${Math.round(R*0.06)}px ${NUMF}`; c.fillText(`TRIP ${CL.tmi==null?'--':CL.tmi.toFixed(1)} MI`,L.tx,L.cy+R*0.41); c.fillText(`AVG ${CL.trip==null?'--':CL.trip.toFixed(1)} MPG`,L.tx,L.cy+R*0.49);
+  c.fillStyle='#111'; c.font=`600 ${Math.round(R*0.06)}px ${NUMF}`; c.fillText(`TRIP ${CL.tmi==null?'--':CL.tmi.toFixed(1)} MI`,L.tx,L.cy+R*0.41); c.fillText(`AVG ${CL.trip==null?'--':CL.trip.toFixed(1)} MPG`,L.tx,L.cy+R*0.49);
   clLcd(c,L.tx,L.cy+R*0.64,R*0.42,R*0.16,CL.mph!=null?String(Math.round(CL.mph)):'---');
-  clNeedle(c,L.tx,L.cy,R,sa,0.92); clGlass(c,L.tx,L.cy,R);
-  // tach (right): 0-8, red marks from 6,500
-  const ta=clBig(c,L.sx,L.cy,R,0,8000,1000,500,v=>v/1000,CL.rpmS,6500);
-  clSvt(c,L.sx,L.cy-R*0.3,R);
-  c.fillStyle='#777'; c.font=`600 ${Math.round(R*0.05)}px ${NUMF}`; c.textAlign='center'; c.fillText('HOLD: TRIP RESET',L.sx+R*0.86,L.cy+R*0.86+R*0.17);
-  c.fillStyle='#111'; c.font=`${ITAL} ${Math.round(R*0.075)}px ${NUMF}`; c.fillText('RPM x 1000',L.sx,L.cy+R*0.3);
+  clNeedle(c,L.tx,L.cy,R,clBigA(CL.mphS,0,160),0.92);
   c.font=`600 ${Math.round(R*0.05)}px ${NUMF}`; c.fillStyle=ODO.ol!=null&&ODO.ol<0?CRED:'#111';
   c.fillText(ODO.odo==null?'ODO --':`ODO ${n0(ODO.odo)} · OIL ${ODO.ol==null?'--':ODO.ol>=0?'IN '+n0(ODO.ol):'DUE'}`,L.sx,L.cy+R*0.42);
   { const v=CL.vb, run=(CL.rpmS||0)>400, low=v!=null&&(run?v<12.8:v<12.2), hi=v!=null&&v>15;
     c.fillStyle=low||hi?CRED:'#111'; c.fillText(`BATT ${v==null?'--':v.toFixed(1)} V`,L.sx,L.cy+R*0.49); }
-  c.fillStyle='#111';
   const gtxt=CL.g?String(CL.g):'N', tip=CL.eg&&CL.g&&CL.eg!==CL.g?(CL.eg>CL.g?' ^':' v')+CL.eg:'';
   clLcd(c,L.sx,L.cy+R*0.62,tip?R*0.68:R*0.5,R*0.15,'GEAR '+gtxt+tip);
-  clNeedle(c,L.sx,L.cy,R,ta,0.92); clGlass(c,L.sx,L.cy,R);
+  clNeedle(c,L.sx,L.cy,R,clBigA(CL.rpmS,0,8000),0.92);
+  c.setTransform(1,0,0,1,0,0); c.drawImage(clOver,0,0); c.setTransform(clDpr,0,0,clDpr,0,0);
   // shift lights: arc of LEDs over the tach, both ends toward the middle, yellow to red, flash at the shift point
   const N=15, p=slP, flash=p>=1&&(performance.now()%180)<90, lit=Math.round(p*Math.ceil(N/2));
   for(let i=0;i<N;i++){
@@ -1216,6 +1282,7 @@ function clDraw(now){
   shown.forEach(([l,on],i)=>{ const x=bx+bw*0.51+lw*(i+0.5), y=by+bh/2;
     c.fillStyle=on?l[2]:'#3a3a3a'; if(on){ c.shadowColor=l[2]; c.shadowBlur=8; }
     const parts=l[1].split(' '); parts.forEach((t,j)=>c.fillText(t,x,y+(j-(parts.length-1)/2)*fs*1.15)); c.shadowBlur=0; });
+  clCost+=0.1*(performance.now()-t0-clCost);
 }
 requestAnimationFrame(clDraw);
 setTimeout(clCheck,0);
@@ -1633,10 +1700,10 @@ document.querySelectorAll('.hold').forEach(b=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&cCmd) cmd('allstop')});
 /* Phone location -> box, about once a second while the page is open, so drive logs get a route map
    (only when the box has no GPS board; the box ignores it otherwise). Speed timing stays on the PCM / box GPS. */
-let lastLocSent=0;
+let lastLocSent=0, locBusy=false;   // one at a time: slow sends must not pile up
 if(navigator.geolocation) navigator.geolocation.watchPosition(p=>{
-  const now=Date.now(); if(!cCmd||now-lastLocSent<1000) return; lastLocSent=now;
-  cmd('loc '+p.coords.latitude.toFixed(6)+' '+p.coords.longitude.toFixed(6));
+  const now=Date.now(); if(!cCmd||locBusy||lagSt.pause||now-lastLocSent<1000) return; lastLocSent=now;
+  locBusy=true; cmd('loc '+p.coords.latitude.toFixed(6)+' '+p.coords.longitude.toFixed(6)).finally(()=>{ locBusy=false; });
 },()=>{},{enableHighAccuracy:true,maximumAge:1000});
 /* Keep the screen awake while driving */
 async function wake(){ try{ if('wakeLock' in navigator) await navigator.wakeLock.request('screen'); }catch(e){} }
