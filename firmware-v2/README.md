@@ -156,3 +156,18 @@ recordings with the delay taken out (there is no gear sensor, and about 15% of t
 in gear, the display was right 97% of the time, v2.6 64%. At only 1 reading a second it is right 78%, v2.6 56%: too few
 readings can't be fixed here. The settings were picked on the same drives, so expect a little less on new ones.
 `test/sim/run.sh` runs a made-up drive through the real code; `gsim <file>...` runs recorded ones. Not run on the car yet.
+
+## v2.8 (Dec 31): never run ahead of the phone
+
+On a drive the app started showing old readings after about 10 minutes, and still did after a restart of the car. The box sends about
+35 messages a second. Before page v49 the page redrew itself for every one of them; once a phone can't keep up (heat is the likely
+reason), the messages wait in line inside the phone and the readings fall further and further behind. Not proven on the real phone.
+
+- Page v49 reads every message but draws only the newest of each kind, less often when drawing is slow. The sideways cluster draws its
+  fixed parts once instead of 30 times a second. It measures how far behind it is, shows it at the top ("3 s behind") and in the ⚠ list.
+- G frames carry a number (`"s"`), and page v49 answers `hi <number>` about 4 times a second. With more than 12 unread (0.6 s) the box
+  waits. If the answers stop it sends 2 a second, so it can't get stuck. Pages before v49 only say `hi` and work as before.
+- With firmware before 2.8, page v49 stops saying `hi` for a few seconds when it is over 2 s behind; the box then slows down by itself.
+- Frame A has `"t"`, milliseconds since start. `status` shows how long the box has waited for the phone.
+
+Test: `node test/slow-phone/slow.js . 28 1 40 20` (needs Playwright): a browser that needs 40 ms per message.

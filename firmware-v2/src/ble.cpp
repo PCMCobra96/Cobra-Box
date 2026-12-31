@@ -63,6 +63,13 @@ volatile uint16_t live_conn = 0xFFFF;
 // second into a link no page was reading: the link backed up, and Bluefy's connect steps and button writes
 // timed out ("Finding the box service / Reading the box / Sending took too long").
 volatile uint32_t page_seen_ms = 0;
+// Never run ahead of the phone (v2.8). G frames carry a number ("s"); page v49+ answers "hi <number>" with the last one it has
+// read, about 4 times a second. More than AHEAD_MAX unread (0.6 s): nothing more is sent until it catches up, so a phone that slows
+// down (heat) gets fewer readings instead of old ones. An older page only says "hi" and gets full speed as before.
+constexpr uint16_t AHEAD_MAX = 12;
+volatile bool page_acks = false;
+volatile uint16_t ack_seq = 0; volatile uint32_t ack_ms = 0;
+uint16_t g_seq = 0; uint32_t held_frames = 0;
 volatile int live_chunk = 20;
 void set_chunk(uint16_t h) {
   NimBLEServer* srv = NimBLEDevice::getServer();
@@ -104,14 +111,14 @@ class ServerCB : public NimBLEServerCallbacks {
     connected = srv->getConnectedCount() > 0;
     Serial.printf("BLE: disconnect handle %u%s, %u links left\n", desc->conn_handle, desc->conn_handle == live_conn ? " (phone page)" : "", (unsigned)srv->getConnectedCount());
     // Only the phone page's link matters here: iOS's media-remote link can drop on its own.
-    if (desc->conn_handle == live_conn) { downloading = false; live_conn = 0xFFFF; live_chunk = 20; page_seen_ms = 0; }
+    if (desc->conn_handle == live_conn) { downloading = false; live_conn = 0xFFFF; live_chunk = 20; page_seen_ms = 0; page_acks = false; }
     NimBLEDevice::startAdvertising();
   }
 };
 
 class LiveCB : public NimBLECharacteristicCallbacks {
   void onSubscribe(NimBLECharacteristic*, ble_gap_conn_desc* desc, uint16_t sub) override {
-    if (sub) { live_conn = desc->conn_handle; set_chunk(live_conn); }
+    if (sub) { page_acks = false; live_conn = desc->conn_handle; set_chunk(live_conn); }
   }
 };
 
@@ -120,6 +127,7 @@ class CmdCB : public NimBLECharacteristicCallbacks {
     std::string v = c->getValue();
     page_seen_ms = millis();
     if (v == "hi") return;                 // page keepalive: nothing else to do
+    if (v.rfind("hi ", 0) == 0) { ack_seq = (uint16_t)atoi(v.c_str() + 3); ack_ms = millis(); page_acks = true; return; }
     // Music buttons go straight out from here instead of waiting for the main loop.
     if (v.rfind("media ", 0) == 0) { media_press(String(v.c_str() + 6)); return; }
     CmdMsg m{};
@@ -159,20 +167,21 @@ void send_g() {
   int ts = gps_good() ? 2 : (!isnan(live.fused_mph) && millis() - live.fused_ms < 100) ? 1 : 0;
   // Only G, RPM and MPH change fast: the rest (sensor state, peaks, GPS, clutch) goes once a second.
   static uint8_t gn = 0;
+  g_seq++;
   if (gn++ % 20 != 0) {
-    int len = snprintf(out, sizeof(out), "{\"f\":\"G\",\"x\":%s,\"y\":%s,\"r\":%s,\"m\":%s}",
-      nb(a[0], live.g_lat, 2), nb(a[1], live.g_long, 2), nb(b[0], live.rpm, 0), nb(b[1], live.mph, 1));
+    int len = snprintf(out, sizeof(out), "{\"f\":\"G\",\"x\":%s,\"y\":%s,\"r\":%s,\"m\":%s,\"s\":%u}",
+      nb(a[0], live.g_lat, 2), nb(a[1], live.g_long, 2), nb(b[0], live.rpm, 0), nb(b[1], live.mph, 1), (unsigned)g_seq);
     live_send(out, min(len, (int)sizeof(out) - 1));
     return;
   }
   int len = snprintf(out, sizeof(out),
     "{\"f\":\"G\",\"i\":%d,\"x\":%s,\"y\":%s,\"am\":%s,\"bm\":%s,\"lm\":%s,\"r\":%s,\"m\":%s,"
-    "\"gp\":%d,\"gs\":%d,\"gm\":%s,\"cl\":%d,\"rg\":%d,\"ts\":%d}",
+    "\"gp\":%d,\"gs\":%d,\"gm\":%s,\"cl\":%d,\"rg\":%d,\"ts\":%d,\"s\":%u}",
     imu_ok() ? (imu_ready() ? 2 : 1) : 0, nb(a[0], live.g_lat, 2), nb(a[1], live.g_long, 2),
     nb(a[2], live.g_acc_max, 2), nb(a[3], live.g_brk_max, 2), nb(a[4], live.g_lat_max, 2),
     nb(b[0], live.rpm, 0), nb(b[1], live.mph, 1),                     // r: RPM again, so the shift light moves smoothly
     gps_ok() ? (live.gps_fix ? 2 : 1) : 0, (int)live.gps_sats, nb(b[2], gps_good() ? live.gps_mph : NAN, 1),
-    live.clutch_ok ? (live.clutch_in ? 1 : 0) : -1, live.run_gps ? 1 : 0, ts);
+    live.clutch_ok ? (live.clutch_in ? 1 : 0) : -1, live.run_gps ? 1 : 0, ts, (unsigned)g_seq);
   live_send(out, min(len, (int)sizeof(out) - 1));
 }
 
@@ -222,7 +231,7 @@ void send_frame(int frame) {
     if (slow_n++ % 10 == 0) s = s +
         // oh: PCM readings per second, om: 0 polling / 1 streaming, qh: QuarterHorse 0 none / 1 connected / 2 logging, qn: samples in its log
         ",\"oh\":" + String(live.obd_hz) + ",\"om\":" + String(obd_mode()) + ",\"qh\":" + String(qh_logging() ? 2 : (live.qh_ms && millis() - live.qh_ms < 2000) ? 1 : 0) +
-        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + ",\"od\":" + String(settings.oil_div, 1) + ",\"os\":" + String(settings.obd_safe ? 1 : 0) + ",\"of\":0" + ",\"rr\":" + String((int)esp_reset_reason()) + ",\"up\":" + String(millis() / 1000);
+        ",\"qn\":" + String(live.qh_samples) + ",\"as\":" + String(live.afr_src) + ",\"ka\":" + String(live.knock_all) + ",\"kc\":" + String(live.knock_ctl) + ",\"od\":" + String(settings.oil_div, 1) + ",\"os\":" + String(settings.obd_safe ? 1 : 0) + ",\"of\":0" + ",\"rr\":" + String((int)esp_reset_reason()) + ",\"up\":" + String(millis() / 1000) + ",\"t\":" + String(millis());   // t: ms since start, so the page can tell how old its data is
     s += "}";
   } else {
     s = "{\"f\":\"B\",\"mpg\":" + n(live.mpg_inst, 1) + ",\"trip\":" + n(live.mpg_trip, 1) + ",\"mi\":" + n(live.trip_miles, 1) +
@@ -372,6 +381,12 @@ void ble_pump_inner(NimBLEServer* srv) {
     if (millis() - last_live >= 1000) { last_live = millis(); send_g(); send_frame(0); }
     return;
   }
+  // Page behind: wait for it. If its answers stop coming altogether, keep a slow trickle (2 a second) so it can't stay stuck.
+  if (page_acks && (uint16_t)(g_seq - ack_seq) >= AHEAD_MAX && millis() - last_live < (millis() - ack_ms > 2000 ? 500u : 0xFFFFFFFFu)) {
+    static uint32_t held_ms = 0;
+    if (millis() - held_ms >= 50) { held_ms = millis(); held_frames++; }
+    return;
+  }
   if (millis() - last_live >= 50) {
     last_live = millis(); tick++;
     send_g();
@@ -390,5 +405,6 @@ String ble_status() {
   int links = srv ? (int)srv->getConnectedCount() : 0;
   return String(links) + " link" + (links == 1 ? "" : "s") + (ble_page_on() ? ", page reading" : (links ? ", page not reading" : "")) +
          ", " + String(NimBLEDevice::getNumBonds()) + " pairing" + (NimBLEDevice::getNumBonds() == 1 ? "" : "s") +
+         (held_frames ? ", waited " + String(held_frames / 20) + " s for a slow phone" : String("")) +
          (dropped_cmds ? ", " + String(dropped_cmds) + " commands dropped" : String(""));
 }
